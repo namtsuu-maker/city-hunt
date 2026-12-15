@@ -1,0 +1,227 @@
+name: City Hunt 0.3.8 Cute Motion
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Install Cute Motion or restore Android 0.3.7 as 0.3.9
+        type: choice
+        options:
+          - install
+          - rollback-037
+        default: install
+        required: true
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: cityhunt-release
+  cancel-in-progress: false
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install motion, local audio and bunny icon
+        if: inputs.mode == 'install'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          import math, wave, struct, random, re, xml.etree.ElementTree as ET
+          root=Path('android/app/src/main')
+          h=root/'assets/index.html'; j=root/'java/pl/cityhunt/MainActivity.java'; g=Path('android/app/build.gradle'); m=root/'AndroidManifest.xml'
+          html=h.read_text(); java=j.read_text(); gradle=g.read_text(); manifest=m.read_text()
+          def rep(s,a,b):
+           assert s.count(a)==1, f'Unexpected baseline: {a[:110]} ({s.count(a)})'
+           return s.replace(a,b,1)
+          old="versionCode 11; versionName '0.3.7'"; new="versionCode 12; versionName '0.3.8'"
+          if new in gradle:
+           assert 'function drawEdges()' in html and 'void playClick' in java and 'cityhunt_launcher' in manifest
+           print('Already applied'); raise SystemExit(0)
+          gradle=rep(gradle,old,new)
+          css=r'''
+          /* Motion and decorative edges are local; no animation on map geometry. */
+          .mark.app-mascot{background:#f8e4ed;box-shadow:0 2px 9px #b7779222;overflow:hidden}.app-mascot svg{width:46px;height:46px;display:block}
+          .edge-art{position:absolute;pointer-events:none;z-index:0;display:block;width:48px;height:43px;top:3px;right:4px;opacity:.86;transform:rotate(8deg)}
+          .edge-art svg{display:block;width:100%;height:100%;overflow:visible}.edge-art.edge-bottom{top:auto;right:auto;bottom:2px;left:8px;width:33px;height:27px;transform:rotate(-12deg)}
+          .edge-decorated{position:relative;isolation:isolate}.edge-decorated>h2{padding-right:58px}.edge-decorated>div.eyebrow{padding-right:58px}.edge-decorated.edge-full{padding-bottom:36px}.preview-card.edge-decorated>h2{padding-right:58px}
+          :root[data-decor-level=subtle] .edge-art{width:30px;height:29px;opacity:.65}:root[data-decor-level=subtle] .edge-decorated>h2{padding-right:37px}:root[data-decor-level=full] .edge-art:not(.edge-bottom){width:63px;height:56px}:root[data-decor-level=full] .edge-decorated>h2{padding-right:70px}
+          :root[data-decor-level=full] .edge-decorated>div.eyebrow{padding-right:70px}.effect-settings label{margin:12px 0 5px}.effect-settings select,.effect-settings input[type=range]{width:100%;margin:0 0 8px}.effect-settings input[type=range]{padding:4px;accent-color:var(--accent);min-height:36px}.effect-settings .row button{min-width:0}.effect-settings output{font-variant-numeric:tabular-nums}
+          @keyframes ch-enter{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
+          @keyframes ch-bounce{0%,100%{transform:translateY(0) scale(1)}45%{transform:translateY(-3px) scale(1.05)}}
+          @keyframes ch-sway{0%,100%{transform:rotate(-5deg) translateY(0)}50%{transform:rotate(5deg) translateY(-2px)}}
+          :root[data-motion=soft] .page-enter{animation:ch-enter .19s ease-out both}:root[data-motion=playful] .page-enter{animation:ch-enter .28s cubic-bezier(.2,.8,.2,1) both}
+          :root[data-motion=playful] .cute-art:not(:empty) svg,:root[data-motion=playful] .edge-art svg{animation:ch-sway 4.5s ease-in-out infinite;transform-origin:50% 70%}
+          :root[data-motion=playful] .nav button[aria-current=page] svg{animation:ch-bounce .32s ease-out}:root[data-motion=playful] button:active{transform:scale(.94)}:root[data-motion=soft] button:active{transform:scale(.98)}
+          :root[data-motion=off] button:active{transform:none}:root[data-motion=off] *, :root[data-motion=off] *::before,:root[data-motion=off] *::after{animation:none!important;transition:none!important}
+          @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}button:active{transform:none!important}}
+          '''
+          html=rep(html,'</style>',css+'\n</style>')
+          html=rep(html,'<div class="mark">⌖</div>','<div class="mark app-mascot" id="appMascot" aria-hidden="true"></div>')
+          settings=r''' <div class="panel effect-settings"><div class="eyebrow">Cute effects</div><h2>Animacje i dźwięki</h2><label for="motionMode">Animacje interfejsu</label><select id="motionMode"><option value="off">Wyłączone</option><option value="soft">Delikatne przejścia</option><option value="playful">Cute · kołysanie i podskoki</option></select><label for="clickSound">Dźwięk przycisków</label><select id="clickSound"><option value="none">Bez dźwięku</option><option value="meow">Miau ♡</option><option value="kitten">Mały kotek</option><option value="purr">Mruczenie</option><option value="pop">Soft Pop</option><option value="bell">Magic Bell</option><option value="bunny">Bunny Hop</option></select><label for="clickVolume">Głośność: <output id="volumeLabel">35%</output></label><input id="clickVolume" type="range" min="0" max="100" step="5" value="35"><button id="previewSound" style="width:100%">Odsłuchaj dźwięk</button><p class="settingsnote">Krótkie, syntetyczne efekty dźwiękowe działają offline. Ustawienia są prywatne dla tego telefonu.</p></div>
+          '''
+          html=rep(html,' <div class="panel"><h2>Własne kolory</h2>',settings+' <div class="panel"><h2>Własne kolory</h2>')
+          html=rep(html,"const decorLevels=['subtle','medium','full'];",'''const decorLevels=['subtle','medium','full'];
+          const motionModes=['off','soft','playful'],soundModes=['none','meow','kitten','purr','pop','bell','bunny'];
+          const cornerDetails={cats:artWrap('<g fill="#f1b1c8" stroke="#a8788b" stroke-width="2"><ellipse cx="60" cy="65" rx="25" ry="19"/><ellipse cx="31" cy="36" rx="10" ry="14"/><ellipse cx="52" cy="27" rx="10" ry="14"/><ellipse cx="75" cy="29" rx="10" ry="14"/><ellipse cx="95" cy="42" rx="10" ry="14"/></g>'),lavcat:artWrap('<g fill="#d5b9f4" stroke="#9276b1" stroke-width="2"><ellipse cx="60" cy="65" rx="25" ry="19"/><ellipse cx="31" cy="36" rx="10" ry="14"/><ellipse cx="52" cy="27" rx="10" ry="14"/><ellipse cx="75" cy="29" rx="10" ry="14"/><ellipse cx="95" cy="42" rx="10" ry="14"/></g>'),bows:artWrap('<path d="M60 85C45 70 13 52 13 29C13 8 45 4 60 28C75 4 107 8 107 29C107 52 75 70 60 85Z" fill="#f3bbd1" stroke="#ae7690" stroke-width="3"/>'),mochi:artWrap('<g stroke="#bf8e67" stroke-width="2"><path d="M48 34Q74 20 85 43Q71 77 30 88Q31 54 48 34Z" fill="#f5b27d"/><path d="M56 31Q45 13 56 6Q65 7 68 27Q77 9 89 12Q96 23 73 37" fill="#a8d1a4"/></g>'),clouds:artWrap('<g fill="#f6d58f" stroke="#c6a363" stroke-width="2"><path d="M60 9l10 27 30 2-23 19 8 29-25-16-25 16 8-29-23-19 30-2Z"/></g>')};
+          function drawEdges(){
+           const targets=[...document.querySelectorAll('.panel:not(#mapPanel):not(#error),.preview-card')].filter(e=>e.querySelector(':scope > h2'));
+           for(const e of targets){
+            const enabled=prefs.decor!=='none'&&(prefs.decorLevel!=='subtle'||e.classList.contains('preview-card')||e.id==='entry'||e.id==='seekPanel'||e.id==='cardsPanel');
+            const art=enabled?(cutePacks[prefs.decor]?.art||''):'';
+            e.classList.toggle('edge-decorated',!!art);e.classList.toggle('edge-full',!!art&&prefs.decorLevel==='full');
+            for(const [cls,content] of [['edge-top',art],['edge-bottom',art&&prefs.decorLevel==='full'?(cornerDetails[prefs.decor]||''):'']]){
+             let d=e.querySelector(':scope > .'+cls);if(!content){d?.remove();continue;}
+             if(!d){d=make('div','','edge-art '+cls);d.setAttribute('aria-hidden','true');e.append(d);}if(d.dataset.pack!==prefs.decor){d.innerHTML=content;d.dataset.pack=prefs.decor;}
+            }
+           }
+          }
+          function drawEffects(){document.documentElement.dataset.motion=prefs.motion;$('motionMode').value=prefs.motion;$('clickSound').value=prefs.sound;$('clickVolume').value=prefs.volume;txt('volumeLabel',prefs.volume+'%');$('previewSound').disabled=prefs.sound==='none';}
+          function playEffect(){if(prefs.sound!=='none'&&prefs.volume>0){try{Native.playClick(prefs.sound,prefs.volume);}catch(e){}}}
+          function initEffects(){
+           $('appMascot').innerHTML=cutePacks.mochi.art;
+           $('motionMode').onchange=e=>{if(motionModes.includes(e.target.value)){prefs.motion=e.target.value;saveAppearance();drawEffects();}};
+           $('clickSound').onchange=e=>{if(soundModes.includes(e.target.value)){prefs.sound=e.target.value;saveAppearance();drawEffects();}};
+           $('clickVolume').oninput=e=>{prefs.volume=Number(e.target.value);saveAppearance();drawEffects();};
+           $('previewSound').onclick=playEffect;
+           document.addEventListener('click',e=>{const b=e.target.closest?.('button');if(e.isTrusted&&b&&!b.disabled&&b.id!=='previewSound')playEffect();},true);
+          }
+          function animatePage(){if(prefs.motion==='off')return;for(const e of document.querySelectorAll('[data-page]:not(.tab-off):not(.hidden)')){e.classList.remove('page-enter');void e.offsetWidth;e.classList.add('page-enter');}}
+          ''')
+          html=rep(html,"$('decorLevel').value=prefs.decorLevel;}","$('decorLevel').value=prefs.decorLevel;drawEdges();}")
+          html=rep(html,"decor:'none',decorLevel:'medium'};","decor:'none',decorLevel:'medium',motion:'soft',sound:'none',volume:35};")
+          html=rep(html,"if(decorLevels.includes(p.decorLevel))prefs.decorLevel=p.decorLevel;","if(decorLevels.includes(p.decorLevel))prefs.decorLevel=p.decorLevel;if(motionModes.includes(p.motion))prefs.motion=p.motion;if(soundModes.includes(p.sound))prefs.sound=p.sound;if(Number.isFinite(p.volume))prefs.volume=Math.max(0,Math.min(100,p.volume));")
+          html=rep(html,"prefs.decorLevel='medium';saveAppearance();applyAppearance();}","prefs.decorLevel='medium';prefs.motion='soft';prefs.sound='none';prefs.volume=35;saveAppearance();applyAppearance();}")
+          html=rep(html,'function applyAppearance(){drawCute();','function applyAppearance(){drawCute();drawEffects();')
+          html=rep(html,'function initAppearance(){initCute();','function initAppearance(){initCute();initEffects();')
+          html=rep(html,'function goPage(p){page=p;syncNav();window.scrollTo(0,0);','function goPage(p){let changed=page!==p;page=p;syncNav();window.scrollTo(0,0);if(changed)animatePage();')
+          html=rep(html,"txt('appVersion','0.3.7')","txt('appVersion','0.3.8')")
+          html=rep(html,'Rollback kodu do 0.3.6 · GitHub','Rollback kodu do 0.3.7 · GitHub')
+          # Native SoundPool: only fixed resource names; local playback, no network.
+          java=rep(java,' WebView web; Updater updater;', ''' private android.media.SoundPool clickPool;
+           private final java.util.Map<String,Integer> clickIds=new java.util.HashMap<>();
+           private final java.util.Set<Integer> readySounds=new java.util.HashSet<>();
+           private int clickStream=0; private long lastClick=0;
+           private void initClickSounds(){
+            try{clickPool=new android.media.SoundPool.Builder().setMaxStreams(1).setAudioAttributes(new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build()).build();
+             clickPool.setOnLoadCompleteListener((pool,id,status)->{if(status==0)readySounds.add(id);});
+             String[] names={"meow","kitten","purr","pop","bell","bunny"};int[] ids={R.raw.click_meow,R.raw.click_kitten,R.raw.click_purr,R.raw.click_pop,R.raw.click_bell,R.raw.click_bunny};
+             for(int i=0;i<names.length;i++)clickIds.put(names[i],clickPool.load(this,ids[i],1));
+            }catch(Exception ignored){if(clickPool!=null){clickPool.release();clickPool=null;}}
+           }
+           private void soundClick(String name,int volume){if(clickPool==null||volume<=0)return;Integer id=clickIds.get(name);if(id==null||!readySounds.contains(id))return;long now=android.os.SystemClock.elapsedRealtime();if(now-lastClick<65)return;lastClick=now;float gain=Math.min(100,volume)/100f;if(clickStream!=0)clickPool.stop(clickStream);clickStream=clickPool.play(id,gain,gain,1,0,1f);}
+           WebView web; Updater updater;''')
+          java=rep(java,'Core.init(this);updater=new Updater(this);','Core.init(this);updater=new Updater(this);initClickSounds();')
+          java=rep(java,'@Override protected void onPause(){handler.removeCallbacks(refresh);','@Override protected void onPause(){if(clickPool!=null&&clickStream!=0)clickPool.stop(clickStream);handler.removeCallbacks(refresh);')
+          java=rep(java,'@Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);','@Override protected void onDestroy(){if(clickPool!=null){clickPool.release();clickPool=null;}handler.removeCallbacksAndMessages(null);')
+          java=rep(java,' class Bridge {',' class Bridge {\n @JavascriptInterface public void playClick(String name,int volume){runOnUiThread(()->soundClick(name,volume));}')
+          java=rep(java,'City Hunt 0.3.7 Cute UI Pack z opcją rollback-036. Powstanie wydanie 0.3.8 z kodem Android 0.3.6','City Hunt 0.3.8 Cute Motion z opcją rollback-037. Powstanie wydanie 0.3.9 z kodem Android 0.3.7')
+          java=rep(java,'cityhunt-cute-037.yml','cityhunt-cute-motion-038.yml')
+          manifest=rep(manifest,'<application android:label="City Hunt"','<application android:label="City Hunt" android:icon="@mipmap/cityhunt_launcher" android:roundIcon="@mipmap/cityhunt_launcher"')
+          # Same bunny illustration as mochi pack; adaptive foreground scaled to the safe zone.
+          match=re.search(r"mochi:\{label:'Mochi Bunny',art:artWrap\('([^']+)'\)\}",html)
+          assert match,'Mochi source not found'
+          art=ET.fromstring('<svg>'+match[1]+'</svg>')
+          A='{http://schemas.android.com/apk/res/android}'
+          ET.register_namespace('android',A[1:-1]); attrs=lambda **kw:{A+k:str(v) for k,v in kw.items()}
+          vector=ET.Element('vector',attrs(width='108dp',height='108dp',viewportWidth=120,viewportHeight=120)); group=ET.SubElement(vector,'group',attrs(pivotX=60,pivotY=50,scaleX=.64,scaleY=.64,translateY=10))
+          def convert(e,inherit):
+           st={**inherit,**e.attrib};tag=e.tag
+           if tag in ('svg','g'):
+            for c in e:convert(c,st)
+            return
+           if tag=='path':d=st['d']
+           elif tag in ('ellipse','circle'):
+            cx=float(st['cx']);cy=float(st['cy']);rx=float(st.get('rx',st.get('r')));ry=float(st.get('ry',st.get('r')))
+            d=f'M{cx-rx},{cy} A{rx},{ry} 0 1,0 {cx+rx},{cy} A{rx},{ry} 0 1,0 {cx-rx},{cy} Z'
+           else:raise ValueError(tag)
+           f=st.get('fill','none');s=st.get('stroke','none');a=attrs(pathData=d,fillColor=f if f!='none' else '#00000000')
+           if s!='none':a.update(attrs(strokeColor=s,strokeWidth=st.get('stroke-width','1'),strokeLineCap='round',strokeLineJoin='round'))
+           ET.SubElement(group,'path',a)
+          convert(art,{})
+          res=root/'res';(res/'drawable').mkdir(exist_ok=True);(res/'mipmap-anydpi-v26').mkdir(exist_ok=True);(res/'raw').mkdir(exist_ok=True)
+          ET.ElementTree(vector).write(res/'drawable/cityhunt_bunny.xml',encoding='utf-8',xml_declaration=True)
+          # minSdk 26, so adaptive icon resource is available on all supported devices.
+          (res/'mipmap-anydpi-v26/cityhunt_launcher.xml').write_text('<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background android:drawable="@color/cityhunt_icon_bg"/><foreground android:drawable="@drawable/cityhunt_bunny"/></adaptive-icon>\n')
+          (res/'values').mkdir(exist_ok=True);(res/'values/cityhunt_icon.xml').write_text('<resources><color name="cityhunt_icon_bg">#F8E4ED</color></resources>\n')
+          # Original synthetic audio, 22.05 kHz mono PCM; gentle envelopes, no clipping.
+          rate=22050; rng=random.Random(38)
+          def audio(name,dur,fn):
+           phase=0; data=[]
+           for i in range(round(rate*dur)):
+            t=i/rate;v,phase=fn(t,dur,phase);env=min(1,t/.012,(dur-t)/.045);v=max(-1,min(1,v*max(0,env)));data.append(round(v*32767))
+           with wave.open(str(res/'raw'/f'click_{name}.wav'),'wb') as w:w.setparams((1,2,rate,0,'NONE','not compressed'));w.writeframes(struct.pack('<'+'h'*len(data),*data))
+          def meow(t,d,p,high=False):
+           x=t/d;f=(520 if high else 350)+(440 if high else 310)*math.sin(math.pi*x)**1.5+22*math.sin(2*math.pi*19*t);p+=2*math.pi*f/rate
+           # harmonic formant weights approximate a small, voiced meow rather than a pure beep
+           a=math.sin(math.pi*x)**.65;v=sum(math.sin(k*p)*math.exp(-((k*f-(1100+600*x))/750)**2)/k**.48 for k in range(1,8));return .23*a*v+.012*rng.uniform(-1,1)*a,p
+          audio('meow',.38,lambda t,d,p:meow(t,d,p));audio('kitten',.24,lambda t,d,p:meow(t,d,p,True))
+          audio('purr',.38,lambda t,d,p:(.24*(.55+.45*math.sin(2*math.pi*25*t))*(math.sin(2*math.pi*105*t)+.25*math.sin(2*math.pi*210*t))+.025*rng.uniform(-1,1),p))
+          audio('pop',.13,lambda t,d,p:(.34*math.sin(2*math.pi*(420*t+105*(1-math.exp(-45*t))/45))*math.exp(-18*t),p))
+          audio('bell',.34,lambda t,d,p:(.19*math.exp(-9*t)*(math.sin(2*math.pi*880*t)+.35*math.sin(2*math.pi*1320*t)+.12*math.sin(2*math.pi*2200*t)),p))
+          def hop(t,d,p):
+           f=380+480*math.sin(math.pi*t/d);p+=2*math.pi*f/rate;return .27*math.sin(p)*math.sin(math.pi*t/d),p
+          audio('bunny',.20,hop)
+          for p,s in [(h,html),(j,java),(g,gradle),(m,manifest)]:p.write_text('\n'.join(line.rstrip(' \t') for line in s.split('\n')),encoding='utf-8')
+          PYCODE
+      - name: Restore Android 0.3.7 with higher build number
+        if: inputs.mode == 'rollback-037'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -Fq "versionCode 13; versionName '0.3.9'" android/app/build.gradle; then
+            echo 'Rollback already applied.'
+          else
+            grep -Fq "versionCode 12; versionName '0.3.8'" android/app/build.gradle
+            test "$(git rev-parse 'v0.3.7^{commit}')" = 435a16dbbe10334e633e31fcb4d12b78c05faca1
+            git restore --source=v0.3.7 -- android
+            python3 - <<'PY'
+          from pathlib import Path
+          p=Path('android/app/build.gradle'); s=p.read_text()
+          old="versionCode 11; versionName '0.3.7'"
+          assert s.count(old)==1
+          p.write_text(s.replace(old,"versionCode 13; versionName '0.3.9'"))
+          PY
+          fi
+      - name: Verify unchanged game logic and new UI resources
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --check
+          node --test server/game.test.mjs
+          python3 - <<'PY'
+          from pathlib import Path
+          import re, wave, xml.etree.ElementTree as ET
+          s=Path('android/app/src/main/assets/index.html').read_text()
+          Path('/tmp/cityhunt-ui.js').write_text(re.search(r'<script>(.*?)</script>',s,re.S)[1])
+          r=Path('android/app/src/main/res')
+          if 'function drawEdges()' in s:
+              for name in ['meow','kitten','purr','pop','bell','bunny']:
+                  with wave.open(str(r/'raw'/f'click_{name}.wav')) as w:
+                      assert w.getnchannels()==1 and w.getsampwidth()==2 and 0<w.getnframes()<w.getframerate()
+              for name in ['drawable/cityhunt_bunny.xml','mipmap-anydpi-v26/cityhunt_launcher.xml','values/cityhunt_icon.xml']:
+                  ET.parse(r/name)
+              ET.parse('android/app/src/main/AndroidManifest.xml')
+          PY
+          node --check /tmp/cityhunt-ui.js
+          git add android
+          git diff --cached --check
+      - name: Commit and launch signed APK release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if ! git diff --cached --quiet; then
+            git commit -m 'City Hunt Android cute motion, sounds and icon or rollback'
+            git push origin HEAD:main
+          fi
+          gh workflow run release.yml --ref main
