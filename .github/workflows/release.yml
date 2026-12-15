@@ -18,7 +18,7 @@ jobs:
       CITYHUNT_REPO: ${{ github.repository }}
       CITYHUNT_SERVER: ${{ vars.CITYHUNT_SERVER }}
       CITYHUNT_KEY_PASSWORD: ${{ secrets.CITYHUNT_KEY_PASSWORD }}
-      CITYHUNT_KEYSTORE: ${{ runner.temp }}/cityhunt.p12
+      CITYHUNT_KEYSTORE: /tmp/cityhunt.p12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
