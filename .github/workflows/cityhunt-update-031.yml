@@ -1,0 +1,62 @@
+name: Install City Hunt 0.3.1
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: cityhunt-release
+  cancel-in-progress: false
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Update updater and version
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('android/app/src/main/java/pl/cityhunt/Updater.java')
+          g = Path('android/app/build.gradle')
+          s, v = p.read_text(), g.read_text()
+          old_version = "versionCode 4; versionName '0.3.0'"
+          new_version = "versionCode 5; versionName '0.3.1'"
+          changes = [
+            ('private boolean outsideRoom(){return Core.get("token").isEmpty()&&!Core.tracking;}',
+             '''private boolean canInstall(){
+              if(Core.get("token").isEmpty())return true;
+              String phase=Core.state.optString("phase","");
+              return phase.equals("lobby")||phase.equals("between")||phase.equals("finished");
+             }'''),
+            ('  if(!outsideRoom()){if(manual)alert("Aktualizacje","Najpierw opuść pokój i wyłącz GPS.");return;}\n', ''),
+            ('if(!alive()||!outsideRoom())return;', 'if(!alive())return;'),
+            ('if(busy||!outsideRoom())return;busy=true;', 'if(busy)return;busy=true;'),
+            ('if(!alive())return;if(!outsideRoom()){alert("Aktualizacje","Opuść pokój przed instalacją.");return;}',
+             'if(!alive())return;if(!canInstall()){alert("Aktualizacje","Instalacja jest dostępna po zakończeniu rundy. Jeśli pokój nie jest zsynchronizowany, odśwież go lub usuń nieaktywną sesję.");return;}'),
+          ]
+          if new_version in v and 'private boolean canInstall()' in s and 'outsideRoom()' not in s:
+              print('Update already applied; retrying release.')
+          else:
+              assert v.count(old_version) == 1, 'Expected version 0.3.0; stopping without overwriting newer code.'
+              for old, new in changes:
+                  assert s.count(old) == 1, 'Unexpected updater source; stopping safely.'
+                  s = s.replace(old, new, 1)
+              assert 'outsideRoom()' not in s
+              p.write_text(s)
+              g.write_text(v.replace(old_version, new_version, 1))
+          PY
+          git diff --check
+      - name: Commit and launch signed APK release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add android/app/build.gradle android/app/src/main/java/pl/cityhunt/Updater.java
+          if ! git diff --cached --quiet; then
+            git commit -m 'Release 0.3.1 - allow update checks in rooms'
+            git push origin HEAD:main
+          fi
+          gh workflow run release.yml --ref main
