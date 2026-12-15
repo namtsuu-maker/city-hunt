@@ -1,0 +1,122 @@
+name: BunSeek 0.3.11 UI Polish
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Install UI polish or restore 0.3.10 as 0.3.12
+        type: choice
+        options:
+          - install
+          - rollback-0310
+        default: install
+        required: true
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: cityhunt-release
+  cancel-in-progress: false
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install UI polish
+        if: inputs.mode == 'install'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          h=Path('android/app/src/main/assets/index.html'); g=Path('android/app/build.gradle'); j=Path('android/app/src/main/java/pl/cityhunt/MainActivity.java')
+          s=h.read_text(encoding='utf-8'); v=g.read_text(encoding='utf-8'); a=j.read_text(encoding='utf-8')
+          old="versionCode 14; versionName '0.3.10'"; new="versionCode 15; versionName '0.3.11'"
+          def rep(s,x,y):
+              assert s.count(x)==1, 'Unexpected source: '+x[:100]
+              return s.replace(x,y,1)
+          if new in v:
+              assert 'bunseek-ui-polish-0311' in s, '0.3.11 already used for a different build'
+              print('Already installed'); raise SystemExit(0)
+          v=rep(v,old,new)
+          css='''
+          /* bunseek-ui-polish-0311 */
+          html,body,button,a,[role=button],svg{-webkit-tap-highlight-color:transparent}
+          #game .room-heading{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:8px}
+          #game .room-heading>div{min-width:0;max-width:100%}
+          #game .room-heading>#phase{justify-self:start;max-width:100%}
+          #roomCode{display:block;width:100%;min-width:0;max-width:100%;white-space:nowrap;word-break:normal;overflow-wrap:normal;overflow-x:auto;overflow-y:hidden;line-height:1.2;font-size:clamp(16px,7vw,34px);letter-spacing:.045em;font-variant-numeric:lining-nums tabular-nums;scrollbar-width:none;user-select:text}
+          #roomCode::-webkit-scrollbar{display:none}
+          #appMascot.mark.app-mascot{box-sizing:border-box;width:56px;height:56px;min-width:56px;flex:0 0 56px;padding:0;border-radius:50%;display:grid;place-items:center;overflow:visible}
+          #appMascot>svg{display:block;width:46px;height:46px;margin:0;padding:0;justify-self:center;align-self:center;flex:none}
+          .bun-touch,.bun-touch *,.edge-art,.edge-art *,.bun-particle,.bun-particle *{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+          #appMascot:focus:not(:focus-visible),.bun-touch:focus:not(:focus-visible),#appMascot.bun-pointer:focus,.bun-touch.bun-pointer:focus{outline:none;box-shadow:none}
+          #appMascot:focus-visible:not(.bun-pointer){border-radius:50%}
+          @media(max-width:300px){#appMascot.mark.app-mascot{width:48px;height:48px;min-width:48px;flex-basis:48px}#appMascot>svg{width:40px;height:40px}.brand{gap:8px}}
+          '''
+          s=rep(s,'</style></head><body>',css+'</style></head><body>')
+          s=rep(s,'<section id="game" class="hidden"><div class="panel" data-page="play"><div class="row">','<section id="game" class="hidden"><div class="panel" data-page="play"><div class="row room-heading">')
+          import re
+          s,n=re.subn(r'<strong id="roomCode"(?: style="[^"]*")?>','<strong id="roomCode">',s)
+          assert n==1, "Room code markup not found"
+          # Pointer focus is suppressed only on decorative controls; keyboard focus stays visible.
+          s=rep(s,"if(m){bunHop(m);return;}if(b&&!b.disabled", "if(m){bunHop(m);if(e.detail>0)m.blur();return;}if(b&&!b.disabled")
+          s=rep(s,"document.querySelectorAll('[data-bun-demo]').forEach(e=>e.onclick=()=>bunDemo(e.dataset.bunDemo));", "document.querySelectorAll('[data-bun-demo]').forEach(e=>e.onclick=()=>bunDemo(e.dataset.bunDemo));document.addEventListener('pointerdown',e=>{let m=e.target.closest?.('.bun-touch');if(m)m.classList.add('bun-pointer');});document.addEventListener('keydown',()=>{document.querySelectorAll('.bun-pointer').forEach(m=>m.classList.remove('bun-pointer'));},true);")
+          s=rep(s,"txt('appVersion','0.3.10')","txt('appVersion','0.3.11')")
+          s=rep(s,'Rollback kodu do 0.3.9 · GitHub','Rollback kodu do 0.3.10 · GitHub')
+          a=rep(a,'uruchom BunSeek 0.3.10 Stability z opcją rollback-039. Powstanie wydanie 0.3.11 z kodem Android 0.3.9','uruchom BunSeek 0.3.11 UI Polish z opcją rollback-0310. Powstanie wydanie 0.3.12 z kodem Android 0.3.10')
+          a=rep(a,'bunseek-stability-0310.yml','bunseek-ui-polish-0311.yml')
+          for p,content in [(h,s),(g,v),(j,a)]:
+              p.write_text('\n'.join(line.rstrip(' \t') for line in content.split('\n')),encoding='utf-8')
+          PYCODE
+      - name: Restore 0.3.10 Android code
+        if: inputs.mode == 'rollback-0310'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -Fq "versionCode 16; versionName '0.3.12'" android/app/build.gradle; then
+            echo 'Rollback already applied.'
+          else
+            grep -Fq "versionCode 15; versionName '0.3.11'" android/app/build.gradle
+            test "$(git rev-parse 'v0.3.10^{commit}')" = 1c1cb9078edc22b7c6b1683a4c353511a0acb3c0
+            git restore --source=v0.3.10 -- android
+            python3 - <<'PY'
+          from pathlib import Path
+          p=Path('android/app/build.gradle'); s=p.read_text()
+          old="versionCode 14; versionName '0.3.10'"
+          assert s.count(old)==1
+          p.write_text(s.replace(old,"versionCode 16; versionName '0.3.12'"))
+          PY
+          fi
+      - name: Verify unchanged game logic and UI syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --check
+          node --test server/game.test.mjs
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          s=Path('android/app/src/main/assets/index.html').read_text()
+          Path('/tmp/bunseek-ui.js').write_text(re.search(r'<script>(.*?)</script>',s,re.S)[1])
+          PY
+          node --check /tmp/bunseek-ui.js
+          git add android
+          git diff --cached --check
+      - name: Commit and launch signed APK release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if ! git diff --cached --quiet; then
+            git commit -m 'BunSeek 0.3.11 UI polish or rollback'
+            git push origin HEAD:main
+          fi
+          gh workflow run release.yml --ref main
