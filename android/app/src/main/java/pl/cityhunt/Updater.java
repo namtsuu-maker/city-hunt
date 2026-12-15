@@ -77,7 +77,7 @@ final class Updater {
  @SuppressWarnings("deprecation") private void verify(File f,int code)throws Exception {
   PackageManager pm=a.getPackageManager();int flags=Build.VERSION.SDK_INT>=28?PackageManager.GET_SIGNING_CERTIFICATES:PackageManager.GET_SIGNATURES;
   PackageInfo archive=pm.getPackageArchiveInfo(f.getAbsolutePath(),flags),installed=pm.getPackageInfo(a.getPackageName(),flags);
-  if(archive==null||!a.getPackageName().equals(archive.packageName)||archive.versionCode!=code||code<=installed.versionCode)throw new IOException("APK nie jest prawidłową nowszą wersją City Hunt.");
+  if(archive==null||!a.getPackageName().equals(archive.packageName)||archive.versionCode!=code||code<=installed.versionCode)throw new IOException("APK nie jest prawidłową nowszą wersją BunSeek.");
   Signature[] x=Build.VERSION.SDK_INT>=28?archive.signingInfo==null?null:archive.signingInfo.getApkContentsSigners():archive.signatures;
   Signature[] y=Build.VERSION.SDK_INT>=28?installed.signingInfo==null?null:installed.signingInfo.getApkContentsSigners():installed.signatures;
   if(x==null||y==null||x.length==0||!new HashSet<>(Arrays.asList(x)).equals(new HashSet<>(Arrays.asList(y))))throw new IOException("Podpis APK jest inny. Instalacja została zablokowana.");
