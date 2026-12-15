@@ -1,0 +1,156 @@
+name: Install City Hunt 0.3.3
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: cityhunt-release
+  cancel-in-progress: false
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Apply source update and test
+        run: |
+          set -euo pipefail
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          v=Path('android/app/build.gradle')
+          g=Path('server/game.mjs')
+          h=Path('android/app/src/main/assets/index.html')
+          t=Path('server/game.test.mjs')
+          w=Path('server/worker.mjs')
+          oldver="versionCode 6; versionName '0.3.2'"
+          newver="versionCode 7; versionName '0.3.3'"
+
+          def replace(s,old,new):
+              assert s.count(old)==1, 'Nieoczekiwany kod: '+old[:100]
+              return s.replace(old,new,1)
+          vs,gs,hs,ts,ws=[p.read_text(encoding='utf-8') for p in (v,g,h,t,w)]
+          if newver in vs:
+              assert all(x in gs for x in ('function lobbyHider','action===\'testAsk\'','action===\'testAnswer\'')) and 'id="testPanel"' in hs and "version:'0.3.3'" in ws and "test('lobby test question" in ts, 'Incomplete existing update'
+              print('Update already applied; retrying.')
+          else:
+              vs=replace(vs,oldver,newver)
+              gs=replace(gs,"const rounds=s=>mode(s)==='teams'?2:s.players.length;", """const rounds=s=>mode(s)==='teams'?2:s.players.length;
+          function lobbyHider(s,p){return mode(s)==='teams'?(p.team||'B')==='A':s.players[0]?.id===p.id;}
+          """)
+              gs=replace(gs,"return {now,host:s.host===p.id,", "return {now,testQuestion:s.phase==='lobby'?(s.testQuestion||null):null,testRole:s.phase==='lobby'?(lobbyHider(s,p)?'hider':'seeker'):null,host:s.host===p.id,")
+              gs=replace(gs,"function resetRound(s,now){s.round++;", "function resetRound(s,now){s.testQuestion=null;s.round++;")
+              gs=replace(gs,"'Drużyna '+hs[0].team+' ('+hs.map(x=>x.name).join(', ')+')'", "'Chowający w rundzie '+(s.round+1)+' ('+hs.map(x=>x.name).join(', ')+')'")
+              gs=replace(gs,"if(s.phase==='lobby'){s.players=s.players.filter", "if(s.phase==='lobby'){s.testQuestion=null;s.players=s.players.filter")
+              gs=replace(gs,"target.team=b.team;return p;}", "if(target.team!==b.team){target.team=b.team;s.testQuestion=null;}return p;}")
+              gs=replace(gs,"if(action==='start'){", """if(action==='testAsk'){
+           if(s.phase!=='lobby'||lobbyHider(s,p))fail('Pytanie testowe wysyła szukający w poczekalni.');
+           if(!s.players.some(x=>lobbyHider(s,x)))fail('Brak chowających.');
+           if(s.testQuestion&&s.testQuestion.answer===null)fail('Poczekaj na odpowiedź.');
+           s.testQuestion={id:id(),by:p.name,time:now,answer:null};return p;
+          }
+          if(action==='testAnswer'){
+           if(s.phase!=='lobby'||!lobbyHider(s,p))fail('Odpowiada chowający w poczekalni.');
+           if(!s.testQuestion||s.testQuestion.id!==b.id||s.testQuestion.answer!==null||typeof b.answer!=='boolean')fail('Brak aktywnego pytania lub nieprawidłowa odpowiedź.');
+           s.testQuestion.answer=b.answer;s.testQuestion.answeredBy=p.name;return p;
+          }
+          if(action==='start'){""")
+              ws=replace(ws,"version:'0.3.0'","version:'0.3.3'")
+              hs=replace(hs,'A chowa się w pierwszej rundzie, B szuka. Potem zamiana.','Wybierz rolę na pierwszą rundę. Po rundzie nastąpi zamiana ról.')
+              hs=replace(hs,'>Drużyna A</button>','>Chowający</button>')
+              hs=replace(hs,'>Drużyna B</button>','>Szukający</button>')
+              hs=replace(hs,'<div id="lobby" class="panel hidden">','''<div id="testPanel" class="panel hidden"><h2>Pytanie testowe</h2><p>Test komunikacji bez GPS, kart i wpływu na wynik gry.</p><p id="testStatus" aria-live="polite"></p><button id="testAsk" class="blue hidden" onclick="send('testAsk')">Wyślij pytanie testowe</button><div id="testReply" class="row hidden"><button onclick="replyTest(true)">Tak</button><button onclick="replyTest(false)">Nie</button></div></div><div id="lobby" class="panel hidden">''')
+              hs=replace(hs,'function update(raw){', '''function teamLabel(t){return t===(S.round===2?'B':'A')?'Chowający':'Szukający';}
+          function replyTest(answer){if(S.testQuestion)send('testAnswer',{id:S.testQuestion.id,answer});}
+          function drawTest(){const q=S.testQuestion,waiting=q&&q.answer===null;show('testPanel',S.phase==='lobby');show('testAsk',S.testRole==='seeker');$('testAsk').disabled=!!waiting;show('testReply',S.testRole==='hider'&&!!waiting);txt('testStatus',q?`Pytanie od ${q.by}: Czy widzisz to pytanie? ${waiting?'Oczekiwanie na odpowiedź…':(q.answeredBy||'Chowający')+': '+(q.answer?'TAK':'NIE')}`:S.testRole==='hider'?'Czekaj na pytanie od szukających.':'Wyślij pytanie do chowających.');}
+          function update(raw){''')
+              hs=replace(hs,"show('teams',phase==='lobby'&&S.settings?.mode==='teams');", "show('teams',phase==='lobby'&&S.settings?.mode==='teams');drawTest();")
+              hs=replace(hs,"let k=JSON.stringify([S.phase,S.players?", "let k=JSON.stringify([S.phase,S.round,S.players?")
+              hs=replace(hs,"' · Drużyna '+p.team", "' · '+teamLabel(p.team)")
+              hs=replace(hs,"'Przenieś do '+(p.team==='A'?'B':'A')", "'Przenieś do: '+teamLabel(p.team==='A'?'B':'A')")
+              ts += '''\n
+          test('lobby test question, reply and role authorization without GPS',()=>{
+           let s=newRoom('Hider',t,{capacity:2,mode:'teams'}),a=s.players[0],b=apply(s,null,'join',{name:'Seeker'},t);
+           assert.equal(publicView(s,a,t).testRole,'hider');assert.equal(publicView(s,b,t).testRole,'seeker');
+           assert.throws(()=>apply(s,a.token,'testAsk',{},t));
+           apply(s,b.token,'testAsk',{},t);let q=publicView(s,a,t).testQuestion;assert.equal(q.by,'Seeker');assert.equal(q.answer,null);
+           assert.throws(()=>apply(s,b.token,'testAsk',{},t));assert.throws(()=>apply(s,b.token,'testAnswer',{id:q.id,answer:true},t));
+           assert.throws(()=>apply(s,a.token,'testAnswer',{id:'wrong',answer:true},t));
+           apply(s,a.token,'testAnswer',{id:q.id,answer:true},t);assert.equal(publicView(s,b,t).testQuestion.answer,true);
+           assert.equal(s.history.length,0);assert.equal(s.hand.length,0);assert.equal(s.cooldown,0);assert.equal(s.phase,'lobby');
+           apply(s,b.token,'testAsk',{},t);q=s.testQuestion;apply(s,a.token,'testAnswer',{id:q.id,answer:false},t);assert.equal(publicView(s,b,t).testQuestion.answer,false);
+           apply(s,b.token,'testAsk',{},t);apply(s,a.token,'start',{hide:1,limit:5},t);assert.equal(publicView(s,a,t).testQuestion,null);assert.throws(()=>apply(s,b.token,'testAsk',{},t));
+          });
+          test('solo lobby test question and cleanup on team change or leave',()=>{
+           let s=newRoom('A',t,{capacity:2}),a=s.players[0],b=apply(s,null,'join',{name:'B'},t);
+           apply(s,b.token,'testAsk',{},t);apply(s,a.token,'testAnswer',{id:s.testQuestion.id,answer:false},t);assert.equal(publicView(s,b,t).testQuestion.answer,false);
+           apply(s,b.token,'leave',{},t);assert.equal(publicView(s,a,t).testQuestion,null);
+           s=newRoom('A',t,{capacity:2,mode:'teams'});a=s.players[0];b=apply(s,null,'join',{name:'B'},t);apply(s,b.token,'testAsk',{},t);apply(s,b.token,'team',{team:'A'},t);assert.equal(s.testQuestion,null);
+          });
+          '''
+              for p,s in zip((v,g,h,t,w),(vs,gs,hs,ts,ws)):p.write_text(s,encoding='utf-8')
+          PYCODE
+          git diff --check
+          node --test server/game.test.mjs
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          s=Path('android/app/src/main/assets/index.html').read_text()
+          Path('/tmp/cityhunt-ui.js').write_text(re.search(r'<script>(.*?)</script>',s,re.S)[1])
+          PY
+          node --check /tmp/cityhunt-ui.js
+      - name: Deploy existing Cloudflare Worker
+        working-directory: server
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          npm install --no-package-lock
+          npx wrangler deploy
+      - name: Verify live question exchange
+        env:
+          SERVER: ${{ vars.CITYHUNT_SERVER }}
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const base=process.env.SERVER?.replace(/\/+$/,'');
+          assert.equal(base,'https://city-hunt-sepolno.namtsuu.workers.dev');
+          async function get(path,body){
+            const r=await fetch(base+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});
+            const j=await r.json();if(!r.ok||j.error)throw new Error('HTTP '+r.status+': '+(j.error||'request failed'));return j;
+          }
+          let a,b;
+          try {
+            assert.equal((await get('/')).version,'0.3.3');
+            a=await get('/create',{name:'Test Hider',capacity:2,mode:'teams'});
+            b=await get('/room',{action:'join',name:'Test Seeker',code:a.code});
+            const act=(p,action,data={})=>get('/room',{code:a.code,token:p.token,action,...data});
+            await act(b,'testAsk');
+            const q=(await act(a,'sync')).state.testQuestion;
+            assert.equal(q.answer,null);
+            await act(a,'testAnswer',{id:q.id,answer:true});
+            assert.equal((await act(b,'sync')).state.testQuestion.answer,true);
+            console.log('Live test question exchange succeeded.');
+          } finally {
+            for(const p of [b,a])if(p?.token)await get('/room',{action:'leave',code:a.code,token:p.token}).catch(()=>{});
+          }
+          JS
+      - name: Commit and launch signed APK release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add android/app/build.gradle android/app/src/main/assets/index.html server/game.mjs server/game.test.mjs server/worker.mjs
+          if ! git diff --cached --quiet; then
+            git commit -m 'Release 0.3.3 - test question and role labels'
+            git push origin HEAD:main
+          fi
+          gh workflow run release.yml --ref main
