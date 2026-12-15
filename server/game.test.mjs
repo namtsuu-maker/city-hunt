@@ -25,3 +25,23 @@ test('worker create, join normalized code, lobby sync without GPS and missing ro
  const post=(path,b)=>worker.fetch(new Request('https://test.invalid'+path,{method:'POST',body:JSON.stringify(b)}),env);
  let r=await post('/create',{name:'A',capacity:3,mode:'teams'});assert.equal(r.status,200);let a=await r.json();let code=a.code.toLowerCase().replace(/(.{4})/,'$1-');r=await post('/room',{action:'join',code,name:'B'});assert.equal(r.status,200);let b=await r.json();assert.equal(b.code,a.code);assert.equal(b.state.players.length,2);r=await post('/room',{action:'sync',code:a.code,token:a.token});assert.equal(r.status,200);let state=(await r.json()).state;assert.equal(state.players.length,2);assert.equal(state.players[1].loc,null);r=await post('/room',{action:'join',code:'00000000',name:'C'});assert.equal(r.status,404);
 });
+
+
+test('lobby test question, reply and role authorization without GPS',()=>{
+ let s=newRoom('Hider',t,{capacity:2,mode:'teams'}),a=s.players[0],b=apply(s,null,'join',{name:'Seeker'},t);
+ assert.equal(publicView(s,a,t).testRole,'hider');assert.equal(publicView(s,b,t).testRole,'seeker');
+ assert.throws(()=>apply(s,a.token,'testAsk',{},t));
+ apply(s,b.token,'testAsk',{},t);let q=publicView(s,a,t).testQuestion;assert.equal(q.by,'Seeker');assert.equal(q.answer,null);
+ assert.throws(()=>apply(s,b.token,'testAsk',{},t));assert.throws(()=>apply(s,b.token,'testAnswer',{id:q.id,answer:true},t));
+ assert.throws(()=>apply(s,a.token,'testAnswer',{id:'wrong',answer:true},t));
+ apply(s,a.token,'testAnswer',{id:q.id,answer:true},t);assert.equal(publicView(s,b,t).testQuestion.answer,true);
+ assert.equal(s.history.length,0);assert.equal(s.hand.length,0);assert.equal(s.cooldown,0);assert.equal(s.phase,'lobby');
+ apply(s,b.token,'testAsk',{},t);q=s.testQuestion;apply(s,a.token,'testAnswer',{id:q.id,answer:false},t);assert.equal(publicView(s,b,t).testQuestion.answer,false);
+ apply(s,b.token,'testAsk',{},t);apply(s,a.token,'start',{hide:1,limit:5},t);assert.equal(publicView(s,a,t).testQuestion,null);assert.throws(()=>apply(s,b.token,'testAsk',{},t));
+});
+test('solo lobby test question and cleanup on team change or leave',()=>{
+ let s=newRoom('A',t,{capacity:2}),a=s.players[0],b=apply(s,null,'join',{name:'B'},t);
+ apply(s,b.token,'testAsk',{},t);apply(s,a.token,'testAnswer',{id:s.testQuestion.id,answer:false},t);assert.equal(publicView(s,b,t).testQuestion.answer,false);
+ apply(s,b.token,'leave',{},t);assert.equal(publicView(s,a,t).testQuestion,null);
+ s=newRoom('A',t,{capacity:2,mode:'teams'});a=s.players[0];b=apply(s,null,'join',{name:'B'},t);apply(s,b.token,'testAsk',{},t);apply(s,b.token,'team',{team:'A'},t);assert.equal(s.testQuestion,null);
+});
