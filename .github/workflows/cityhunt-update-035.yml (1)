@@ -1,0 +1,160 @@
+name: Install City Hunt 0.3.5
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Install UI or restore Android 0.3.4 as release 0.3.6
+        type: choice
+        options:
+          - install
+          - rollback-034
+        default: install
+        required: true
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: cityhunt-release
+  cancel-in-progress: false
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install personal themes and layouts
+        if: inputs.mode == 'install'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          import re
+          root=Path('.')
+          h=root/'android/app/src/main/assets/index.html'; j=root/'android/app/src/main/java/pl/cityhunt/MainActivity.java'; u=root/'android/app/src/main/java/pl/cityhunt/Updater.java'; g=root/'android/app/build.gradle'
+          def rep(s,a,b):
+           assert s.count(a)==1, 'Unexpected source: '+a[:120]
+           return s.replace(a,b,1)
+          html=h.read_text(); java=j.read_text(); up=u.read_text(); gradle=g.read_text()
+          old="versionCode 8; versionName '0.3.4'"; new="versionCode 9; versionName '0.3.5'"
+          if new in gradle:
+           assert 'function applyAppearance' in html and 'appearanceSave' in java
+           print('Already applied'); raise SystemExit(0)
+          gradle=rep(gradle,old,new)
+          css=r'''
+          :root{--bg:#101820;--surface:#1b2731;--ink:#f4f8fa;--muted:#a9bac6;--accent:#e85d57;--onaccent:#101820;--line:color-mix(in srgb,var(--ink) 15%,var(--surface));--soft:color-mix(in srgb,var(--accent) 12%,var(--surface));color-scheme:dark}
+          body{background:var(--bg);color:var(--ink);padding:18px 16px 100px;max-width:760px;margin:auto;font-size:15px;line-height:1.45}h1{font-size:27px;font-weight:850;letter-spacing:-.9px}h2{font-size:19px;letter-spacing:-.45px;margin-bottom:12px}p,label,small,.muted{color:var(--muted)}.brand{gap:12px;margin:4px 0 22px}.mark{background:var(--accent);color:var(--onaccent);border-radius:18px;width:50px;height:50px;display:grid;place-items:center;box-shadow:none}.brand .muted{font-size:10px;letter-spacing:1.5px;font-weight:650}.brand>div:nth-child(2){flex:1}.panel{background:var(--surface);border:1px solid var(--line);border-radius:22px;padding:17px;margin:12px 0;box-shadow:0 3px 12px #0000000b}.panel h2{color:var(--ink)}button,input,select{background:var(--soft);border:1px solid var(--line);color:var(--ink);border-radius:12px;min-height:44px;padding:10px 12px}button.primary,button.blue{background:var(--accent);color:var(--onaccent);border-color:transparent}button:active{transform:scale(.98)}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}input[type=checkbox]{min-height:0;accent-color:var(--accent)}input[type=color]{height:44px;min-width:44px;padding:5px;width:64px;margin:0}input[type=color]::-webkit-color-swatch{border:0;border-radius:7px}.chip{background:var(--soft);color:var(--ink);font-weight:700;text-align:center}.player,.history{border-color:var(--line)}.card{border-color:var(--line);border-radius:14px}.card.bonus{background:color-mix(in srgb,#219653 16%,var(--surface));border-color:#219653}.card.curse{background:color-mix(in srgb,#dc4141 16%,var(--surface));border-color:#dc4141}.warning{background:color-mix(in srgb,#e58d29 16%,var(--surface));border-color:#e58d29;color:var(--ink)}.green{color:#16874c}.red{color:#e24d51}:root[data-dark=true] .green{color:#86efac}:root[data-dark=true] .red{color:#fca5a5}.timer{font-size:clamp(34px,10vw,54px);line-height:1.15;letter-spacing:-1px;margin:10px 0}.map{height:clamp(280px,52vh,520px);border-radius:15px}.maptools button{background:var(--surface);color:var(--ink);min-height:40px}.tab-off{display:none!important}.hero{background:linear-gradient(140deg,var(--soft),var(--surface) 66%);border:1px solid var(--line);padding:20px;border-radius:24px;margin:0 0 16px}.hero h2{font-size:26px;margin:0;line-height:1.16;max-width:19ch}.eyebrow{font-size:11px;text-transform:uppercase;letter-spacing:1.5px;font-weight:800;color:var(--accent);margin-bottom:8px}.hero p{margin-bottom:0}.nav{position:fixed;bottom:0;left:0;right:0;z-index:10;background:var(--surface);border-top:1px solid var(--line);padding:7px 8px max(9px,env(safe-area-inset-bottom));display:flex;justify-content:center;gap:3px}.nav button{flex:1 1 0;max-width:145px;border:0;background:transparent;color:var(--muted);font-size:10px;display:grid;justify-items:center;gap:4px;padding:7px 3px;min-height:51px;line-height:1.1}.nav button[aria-current=page]{background:var(--soft);color:var(--ink)}.nav svg{width:21px;height:21px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.nav button[aria-current=page] svg{stroke:var(--accent)}.themegrid,.layoutgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.themechoice,.layoutchoice{text-align:left;padding:11px;background:var(--surface);border:1px solid var(--line);font-size:13px}.themechoice[aria-pressed=true],.layoutchoice[aria-pressed=true]{border:2px solid var(--accent);padding:10px}.swatches{display:flex;gap:4px;margin-bottom:8px}.swatches span{width:22px;height:22px;border-radius:7px;border:1px solid #8886}.colorrow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}.colorrow:last-child{border-bottom:0}.layoutmock{height:42px;display:grid;gap:3px;grid-template-columns:1fr 1fr;margin-bottom:8px}.layoutmock i{background:var(--soft);border:1px solid var(--line);border-radius:4px}.layoutmock i:first-child{grid-column:span 2}.layoutchoice[data-layout=compact] .layoutmock{grid-template-columns:1fr 1fr 1fr}.layoutchoice[data-layout=compact] .layoutmock i:first-child{grid-column:span 3}.layoutchoice[data-layout=classic] .layoutmock{grid-template-columns:1fr}.layoutchoice[data-layout=classic] .layoutmock i:first-child{grid-column:span 1}.layoutchoice[data-layout=classic] .layoutmock i:nth-child(3){display:none}.settingsnote{font-size:12px}.appearance-actions{display:grid;gap:8px}.appearance-actions button{width:100%;text-align:left}.panel[data-page=play] .row>*{min-width:0}#roomCode{font-variant-numeric:tabular-nums}#roomServer{font-size:10px;margin-top:8px}#game>div[data-page=play]:first-child{border-top:4px solid var(--accent)}#playerColors:empty:after{content:'Dołącz do pokoju, aby zmienić kolory innych graczy.';font-size:12px;color:var(--muted)}:root[data-layout=compact] .panel{border-radius:12px;padding:12px;margin:8px 0}:root[data-layout=compact] .hero{padding:14px;border-radius:12px}:root[data-layout=compact] .hero h2{font-size:21px}:root[data-layout=compact] .map{height:clamp(240px,45vh,420px)}:root[data-layout=compact] .timer{font-size:34px}:root[data-layout=classic] .panel{border-radius:10px;padding:12px}:root[data-layout=classic] .hero{display:none}:root[data-layout=classic] .map{height:310px}
+          '''
+          html=rep(html,'</style></head>',css+'</style></head>')
+          html=rep(html,'<div class="panel" id="updatePanel">','<div class="panel" id="updatePanel" data-page="settings">')
+          html=rep(html,'Aktualizacje instaluj poza pokojem gry.','Instalacja jest dostępna poza aktywną rundą.')
+          html=rep(html,'<section id="entry" class="panel">','<div class="hero" id="hero" data-page="play"><div class="eyebrow">Gra terenowa / Sępólno</div><h2>Miasto jest Twoim polem gry.</h2><p>Utwórz pokój lub dołącz do znajomych.</p></div><section id="entry" class="panel" data-page="play">')
+          html=rep(html,'<section id="game" class="hidden"><div class="panel">','<section id="game" class="hidden"><div class="panel" data-page="play">')
+          for ident,page in [('mapPanel','map'),('teams','play'),('testPanel','play'),('lobby','play'),('hidePanel','actions'),('seekPanel','actions'),('cardsPanel','actions'),('historyPanel','actions'),('scoresPanel','players')]:
+           html=rep(html,f'<div id="{ident}" class="panel hidden">',f'<div id="{ident}" class="panel hidden" data-page="{page}">')
+          html=rep(html,'<div class="panel"><h2>Gracze</h2>','<div class="panel" data-page="players"><h2>Gracze</h2>')
+          html=rep(html,'<div class="panel"><p>Grajcie tylko','<div class="panel" data-page="play"><p>Grajcie tylko')
+          settings=r'''
+          <section id="appearancePanel" data-page="settings" class="tab-off">
+           <div class="panel"><div class="eyebrow">Twój telefon · Twoje zasady</div><h2>Wygląd</h2><p>Motyw i układ są prywatnymi ustawieniami na tym urządzeniu.</p><div id="themeGrid" class="themegrid"></div></div>
+           <div class="panel"><h2>Własne kolory</h2><p class="settingsnote">Dopasuj paletę. Kolory mapy wykluczeń pozostają czerwone dla czytelności.</p><div id="customColors"></div><button style="width:100%;margin-top:12px" onclick="chooseTheme('urban')">Przywróć domyślną paletę</button></div>
+           <div class="panel"><h2>Układ aplikacji</h2><div id="layoutGrid" class="layoutgrid"></div></div>
+           <div class="panel"><h2>Kolory graczy na mapie</h2><div class="colorrow"><span>Moja pozycja</span><input id="myMarker" aria-label="Moja pozycja" type="color"></div><div id="playerColors"></div><p class="settingsnote">Zmiana dotyczy tylko Twojej mapy; nie ujawnia pozycji chowających.</p><button onclick="resetMarkers()">Przywróć kolory znaczników</button></div>
+           <div class="panel"><h2>Wersja i odzyskiwanie</h2><p>Wersja <strong id="appVersion"></strong></p><div class="appearance-actions"><button onclick="chooseLayout('classic')">Przywróć klasyczny układ</button><button onclick="Native.openRollback()">Rollback kodu do 0.3.4 · GitHub</button></div><p class="settingsnote">Android nie instaluje starszego numeru kompilacji. Właściciel repozytorium może opublikować poprzedni kod z nowym numerem jako aktualizację dla wszystkich. Nie cofa to serwera ani danych gry.</p></div>
+          </section>
+          <nav id="bottomNav" class="nav" aria-label="Nawigacja"></nav>
+          '''
+          html=rep(html,'<script>\n',settings+'<script>\n')
+          js=r'''
+          const palettes={urban:{label:'Urban · ciemny',bg:'#101820',surface:'#1b2731',ink:'#f4f8fa',muted:'#a9bac6',accent:'#e85d57'},rose:{label:'Rose · pastelowy',bg:'#fff5f7',surface:'#ffffff',ink:'#4f2035',muted:'#805567',accent:'#c9366a'},forest:{label:'Forest · zielony',bg:'#101d19',surface:'#20342a',ink:'#e9f4e9',muted:'#a9c5b4',accent:'#8bce89'},ocean:{label:'Ocean · niebieski',bg:'#0c1930',surface:'#172947',ink:'#edf5ff',muted:'#a7bedb',accent:'#65b5ff'},cream:{label:'Paper · jasny',bg:'#f3eee5',surface:'#fffdf8',ink:'#302b26',muted:'#71665a',accent:'#b85b36'},mono:{label:'Midnight · fiolet',bg:'#171222',surface:'#2a2239',ink:'#f7f1ff',muted:'#c5b5d8',accent:'#b699fa'}};
+          const colorFields={bg:'Tło',surface:'Kafelki',ink:'Tekst',muted:'Tekst pomocniczy',accent:'Akcent i przyciski'};
+          const layouts={cards:'Kafelkowy',compact:'Kompaktowy',classic:'Klasyczny'};
+          const colorOK=v=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v);
+          function luminance(c){let a=[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);return a[0]*.2126+a[1]*.7152+a[2]*.0722;}
+          let prefs={theme:'urban',layout:'cards',colors:{...palettes.urban},marker:'#3b82f6',players:{}};
+          try{let p=JSON.parse(Native.appearanceLoad()||'{}');if(Object.hasOwn(palettes,p.theme)||p.theme==='custom')prefs.theme=p.theme;if(Object.hasOwn(layouts,p.layout))prefs.layout=p.layout;for(let k of Object.keys(colorFields))if(colorOK(p.colors?.[k]))prefs.colors[k]=p.colors[k];if(colorOK(p.marker))prefs.marker=p.marker;for(let [k,v] of Object.entries(p.players||{}).slice(-50))if(colorOK(v))prefs.players[k]=v;}catch(e){}
+          let page='play',rosterKey='';
+          function saveAppearance(){try{Native.appearanceSave(JSON.stringify(prefs));}catch(e){}}
+          function applyAppearance(){let root=document.documentElement;for(let k of Object.keys(colorFields))root.style.setProperty('--'+k,prefs.colors[k]);root.style.setProperty('--onaccent',luminance(prefs.colors.accent)>.179?'#000000':'#ffffff');root.dataset.dark=String(luminance(prefs.colors.bg)<.35);root.style.colorScheme=root.dataset.dark==='true'?'dark':'light';root.dataset.layout=prefs.layout;for(let b of document.querySelectorAll('.themechoice'))b.setAttribute('aria-pressed',String(b.dataset.theme===prefs.theme));for(let b of document.querySelectorAll('.layoutchoice'))b.setAttribute('aria-pressed',String(b.dataset.layout===prefs.layout));for(let k of Object.keys(colorFields))$('color-'+k).value=prefs.colors[k];$('myMarker').value=prefs.marker;try{Native.appearanceBars(prefs.colors.bg,root.dataset.dark==='false');}catch(e){}syncNav();}
+          function chooseTheme(key){if(!Object.hasOwn(palettes,key))return;prefs.theme=key;prefs.colors={...palettes[key]};saveAppearance();applyAppearance();}
+          function chooseLayout(key){if(!Object.hasOwn(layouts,key))return;prefs.layout=key;if(page!=='settings')page='play';saveAppearance();applyAppearance();}
+          function markerFor(id){return colorOK(prefs.players[id])?prefs.players[id]:'#a78bfa';}
+          function resetMarkers(){prefs.marker='#3b82f6';prefs.players={};rosterKey='';saveAppearance();applyAppearance();drawPlayerColors();}
+          function drawPlayerColors(){let players=(S.players||[]).filter(p=>p.id!==S.me);let key=JSON.stringify(players.map(p=>[p.id,p.name]));if(key===rosterKey)return;rosterKey=key;let holder=$('playerColors');holder.replaceChildren();for(let p of players){let row=make('label','','colorrow');row.append(make('span',p.name));let c=document.createElement('input');c.type='color';c.value=markerFor(p.id);c.setAttribute('aria-label','Kolor: '+p.name);c.oninput=()=>{prefs.players[p.id]=c.value;prefs.players=Object.fromEntries(Object.entries(prefs.players).slice(-50));saveAppearance();};row.append(c);holder.append(row);}}
+          const navItems=[['play','Gra','<path d="M3 10 12 3l9 7v11H3Z"/><path d="M9 21v-7h6v7"/>'],['map','Mapa','<path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2Z M9 3v16 M15 5v16"/>'],['actions','Akcje','<circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 3c-1 .6-1 1-1 2 M12 17h.01"/>'],['players','Gracze','<circle cx="9" cy="8" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3 M16 5a3 3 0 0 1 0 6 M17 15a5 5 0 0 1 4 5"/>'],['settings','Ustawienia','<path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2" fill="var(--surface)"/><circle cx="15" cy="12" r="2" fill="var(--surface)"/><circle cx="10" cy="18" r="2" fill="var(--surface)"/>']];
+          function syncNav(){let room=!!snap.code,active=['hide','search'].includes(S.phase),actions=S.phase==='search'||S.phase==='hide'&&S.role==='hider';let allowed=p=>p==='settings'||p==='play'||room&&(p==='players'||active&&p==='map'||actions&&p==='actions');if(!allowed(page))page='play';for(let b of $('bottomNav').children){let p=b.dataset.pageNav;b.classList.toggle('hidden',!allowed(p)||(prefs.layout==='classic'&&p!=='play'&&p!=='settings'));b.setAttribute('aria-current',p===page?'page':'false');}for(let e of document.querySelectorAll('[data-page]')){let p=e.dataset.page;e.classList.toggle('tab-off',p!==page&&!(prefs.layout==='classic'&&page==='play'&&p!=='settings'));}if(room)$('hero').classList.add('tab-off');if(page==='settings')drawPlayerColors();}
+          function goPage(p){page=p;syncNav();window.scrollTo(0,0);if(p==='map'&&['hide','search'].includes(S.phase))requestAnimationFrame(drawMap);}
+          function initAppearance(){for(let [key,p] of Object.entries(palettes)){let b=button(p.label,()=>chooseTheme(key));b.className='themechoice';b.dataset.theme=key;let sw=make('div','','swatches');for(let c of [p.bg,p.surface,p.accent,p.ink]){let dot=make('span','');dot.style.background=c;sw.append(dot);}b.prepend(sw);$('themeGrid').append(b);}for(let [key,name] of Object.entries(colorFields)){let row=make('label','','colorrow');row.append(make('span',name));let c=document.createElement('input');c.type='color';c.id='color-'+key;c.oninput=()=>{prefs.theme='custom';prefs.colors[key]=c.value;saveAppearance();applyAppearance();};row.append(c);$('customColors').append(row);}for(let [key,name] of Object.entries(layouts)){let b=button(name,()=>chooseLayout(key));b.className='layoutchoice';b.dataset.layout=key;let mock=make('div','','layoutmock');for(let n=0;n<3;n++)mock.append(make('i',''));b.prepend(mock);$('layoutGrid').append(b);}for(let [key,label,svg] of navItems){let b=button('',()=>goPage(key));b.dataset.pageNav=key;b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+svg+'</svg><span>'+label+'</span>';$('bottomNav').append(b);}$('myMarker').oninput=e=>{prefs.marker=e.target.value;saveAppearance();};try{txt('appVersion',Native.appVersion());}catch(e){txt('appVersion','0.3.5');}applyAppearance();}
+          '''
+          # init after all declarations (including mask state); before end of script
+          html=rep(html,'function update(raw){',js+'\nfunction update(raw){')
+          html=rep(html,"if(!snap.code)return;txt('roomCode'", "if(!snap.code){syncNav();return;}txt('roomCode'")
+          html=rep(html,'if(active)drawMap();}', 'syncNav();if(active)drawMap();}')
+          html=rep(html,"fill:'#a78bfa',stroke:'white'", "fill:markerFor(p.id),stroke:'white'")
+          html=rep(html,"circle(g,g.acc,'#3b82f633','#60a5fa');", "circle(g,g.acc,prefs.marker+'33',prefs.marker);")
+          html=rep(html,"fill:'#2563eb',stroke:'white'", "fill:prefs.marker,stroke:'white'")
+          html=rep(html,'</script></body></html>','\ninitAppearance();\n</script></body></html>')
+          bridge=r'''
+           @JavascriptInterface public String appearanceLoad(){return getSharedPreferences("cityhunt_appearance",MODE_PRIVATE).getString("prefs","{}");}
+           @JavascriptInterface public void appearanceSave(String json){if(json!=null&&json.length()<=12000){try{new JSONObject(json);getSharedPreferences("cityhunt_appearance",MODE_PRIVATE).edit().putString("prefs",json).apply();}catch(Exception ignored){}}}
+           @JavascriptInterface public String appVersion(){return BuildConfig.VERSION_NAME;}
+           @JavascriptInterface public void appearanceBars(String hex,boolean light){if(hex==null||!hex.matches("#[0-9a-fA-F]{6}"))return;runOnUiThread(()->{int color=android.graphics.Color.parseColor(hex);getWindow().setStatusBarColor(color);getWindow().setNavigationBarColor(color);int flags=getWindow().getDecorView().getSystemUiVisibility();flags=light?flags|ViewFlags():flags&~ViewFlags();getWindow().getDecorView().setSystemUiVisibility(flags);});}
+           private int ViewFlags(){return android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;}
+           @JavascriptInterface public void openRollback(){runOnUiThread(()->new AlertDialog.Builder(MainActivity.this).setTitle("Rollback kodu").setMessage("Właściciel repozytorium: uruchom Install City Hunt 0.3.5 z opcją rollback-034. Powstanie wydanie 0.3.6 z kodem Android 0.3.4 dla wszystkich graczy. Nie cofa serwera. Możesz też natychmiast wybrać klasyczny układ w ustawieniach.").setNegativeButton("Anuluj",null).setPositiveButton("Otwórz GitHub",(d,w)->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/namtsuu-maker/city-hunt/actions/workflows/cityhunt-update-035.yml")));}catch(Exception e){Core.error="Nie można otworzyć GitHuba.";}}).show());}
+          '''
+          java=rep(java,' class Bridge {',' class Bridge {\n'+bridge)
+          up=rep(up,'base()+"latest/download/update.json"','base()+"latest/download/update.json?check="+System.currentTimeMillis()')
+          up=rep(up,'c.setInstanceFollowRedirects(false);','c.setInstanceFollowRedirects(false);c.setUseCaches(false);c.setRequestProperty("Cache-Control","no-cache, no-store, max-age=0");c.setRequestProperty("Pragma","no-cache");')
+          for p,s in [(h,html),(j,java),(u,up),(g,gradle)]:p.write_text(s,encoding='utf-8')
+          PYCODE
+      - name: Restore Android 0.3.4 with a higher build number
+        if: inputs.mode == 'rollback-034'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -Fq "versionCode 10; versionName '0.3.6'" android/app/build.gradle; then
+            echo 'Rollback already applied.'
+          else
+            grep -Fq "versionCode 9; versionName '0.3.5'" android/app/build.gradle
+            test "$(git rev-parse 'v0.3.4^{commit}')" = ab3505dd7f5d10bddd1e045d85c8469d42477935
+            git restore --source=v0.3.4 -- android
+            python3 - <<'PY'
+          from pathlib import Path
+          p=Path('android/app/build.gradle'); s=p.read_text()
+          old="versionCode 8; versionName '0.3.4'"
+          assert s.count(old)==1
+          p.write_text(s.replace(old,"versionCode 10; versionName '0.3.6'"))
+          PY
+          fi
+      - name: Verify unchanged game logic and UI syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          sed -i 's/[[:blank:]]\+$//' android/app/src/main/assets/index.html
+          git diff --check
+          node --test server/game.test.mjs
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          s=Path('android/app/src/main/assets/index.html').read_text()
+          Path('/tmp/cityhunt-ui.js').write_text(re.search(r'<script>(.*?)</script>',s,re.S)[1])
+          PY
+          node --check /tmp/cityhunt-ui.js
+      - name: Commit and launch signed APK release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add android
+          if ! git diff --cached --quiet; then
+            git commit -m 'City Hunt Android appearance or rollback'
+            git push origin HEAD:main
+          fi
+          gh workflow run release.yml --ref main
