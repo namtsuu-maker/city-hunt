@@ -1,0 +1,12 @@
+.gradle/
+**/build/
+**/node_modules/
+**/.wrangler/
+**/local.properties
+*.apk
+*.aab
+*.p12
+*.jks
+*.keystore
+.env*
+*.log

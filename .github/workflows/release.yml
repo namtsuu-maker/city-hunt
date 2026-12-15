@@ -1,0 +1,84 @@
+name: Publish Android update
+on:
+  push:
+    branches: [main]
+    paths: ['android/**', '.github/workflows/release.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: cityhunt-release
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CITYHUNT_REPO: ${{ github.repository }}
+      CITYHUNT_SERVER: ${{ vars.CITYHUNT_SERVER }}
+      CITYHUNT_KEY_PASSWORD: ${{ secrets.CITYHUNT_KEY_PASSWORD }}
+      CITYHUNT_KEYSTORE: ${{ runner.temp }}/cityhunt.p12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Read version and ensure it is new
+        id: version
+        shell: bash
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import re
+          s=open('android/app/build.gradle').read()
+          print('code='+re.search(r'versionCode\s+(\d+)',s)[1])
+          print('name='+re.search(r"versionName\s+'([0-9]+\.[0-9]+\.[0-9]+)'",s)[1])
+          PY
+      - name: Check existing release
+        id: existing
+        env:
+          VERSION: ${{ steps.version.outputs.name }}
+        run: |
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo 'publish=false' >> "$GITHUB_OUTPUT"
+            echo 'This version already exists. Increment versionCode and versionName to publish another update.'
+          else
+            echo 'publish=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Test, sign and build
+        if: steps.existing.outputs.publish == 'true'
+        env:
+          SIGNING_KEY: ${{ secrets.CITYHUNT_KEYSTORE_B64 }}
+        run: |
+          set -euo pipefail
+          test -n "$CITYHUNT_SERVER"
+          test -n "$SIGNING_KEY"
+          test -n "$CITYHUNT_KEY_PASSWORD"
+          printf '%s' "$SIGNING_KEY" | base64 --decode > "$CITYHUNT_KEYSTORE"
+          chmod 600 "$CITYHUNT_KEYSTORE"
+          node --test server/game.test.mjs
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          gradle -p android --no-daemon assembleRelease
+          mkdir -p dist
+          cp android/app/build/outputs/apk/release/app-release.apk dist/CityHunt.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/CityHunt.apk
+      - name: Create update manifest and publish
+        if: steps.existing.outputs.publish == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.name }}
+          CODE: ${{ steps.version.outputs.code }}
+        run: |
+          python3 - <<'PY'
+          import hashlib,json,os, pathlib
+          code=int(os.environ['CODE']); version=os.environ['VERSION']
+          p=pathlib.Path('dist/CityHunt.apk')
+          pathlib.Path('dist/update.json').write_text(json.dumps({'versionCode':code,'versionName':version,'tag':'v'+version,'sha256':hashlib.sha256(p.read_bytes()).hexdigest()}))
+          PY
+          gh release create "v$VERSION" dist/CityHunt.apk dist/update.json --target "$GITHUB_SHA" --title "City Hunt $VERSION" --notes "City Hunt $VERSION" --latest
+      - name: Remove signing material
+        if: always()
+        run: rm -f "$CITYHUNT_KEYSTORE"
