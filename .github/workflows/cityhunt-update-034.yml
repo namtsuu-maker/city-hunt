@@ -1,0 +1,192 @@
+name: Install City Hunt 0.3.4
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: cityhunt-release
+  cancel-in-progress: false
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Apply source update and test
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          v=Path('android/app/build.gradle'); g=Path('server/game.mjs'); h=Path('android/app/src/main/assets/index.html'); t=Path('server/game.test.mjs'); w=Path('server/worker.mjs')
+          vs,gs,hs,ts,ws=[p.read_text(encoding='utf-8') for p in (v,g,h,t,w)]
+          def rep(s,a,b):
+              assert s.count(a)==1, 'Unexpected source: '+a[:120]
+              return s.replace(a,b,1)
+          if "versionCode 8; versionName '0.3.4'" in vs:
+              assert 'practiceReset' in gs and 'function excludedCell' in hs and "version:'0.3.4'" in ws
+              print('Already applied')
+          else:
+              vs=rep(vs,"versionCode 7; versionName '0.3.3'","versionCode 8; versionName '0.3.4'")
+              ws=rep(ws,"version:'0.3.3'","version:'0.3.4'")
+              gs=rep(gs,'s.settings[k]=v;}resetRound(s,now);','s.settings[k]=v;}s.settings.practice=b.practice===true;resetRound(s,now);')
+              gs=rep(gs,'s.zone={...l};if(now>=s.hideUntil)', 's.zone={...l};if(s.settings.practice||now>=s.hideUntil)')
+              gs=rep(gs,'s.cooldown=now+4*60000;s.offer=s.deck.splice(0,count);','if(!s.settings.practice){s.cooldown=now+4*60000;s.offer=s.deck.splice(0,count);}')
+              gs=rep(gs,"if(s.phase!=='search')fail('Poszukiwania jeszcze nie trwają.');", """if(s.phase!=='search')fail('Poszukiwania jeszcze nie trwają.');
+          if(action==='practiceReset'){if(!s.settings.practice||hiding)fail('Tylko szukający w trybie próbnym.');s.history=[];s.thermo=null;return p;}
+          """)
+              gs=rep(gs,"if(hiding||now<s.curseUntil||now<s.cooldown||s.offer.length)","if(s.settings.practice&&s.history.length>=50&&['radar','direction','thermoStart'].includes(action))fail('Wyczyść testowe obszary przed kolejnym pytaniem.');\nif(hiding||now<s.curseUntil||now<s.cooldown||s.offer.length)")
+              hs=rep(hs,'<button class="primary" style="width:100%" onclick="send(\'start\',{hide:+val(\'hide\'),limit:+val(\'limit\'),radius:+val(\'radius\')})" id="startGame">', '''<label style="display:flex;align-items:center;gap:8px;margin:12px 0"><input id="practice" type="checkbox" style="width:auto;margin:0"> Tryb próbny mapy (bez kart i przerw; start po zapisaniu strefy)</label><button class="primary" style="width:100%" onclick="send('start',{hide:+val('hide'),limit:+val('limit'),radius:+val('radius'),practice:$('practice').checked})" id="startGame">''')
+              hs=rep(hs,'<h2>Pytania</h2><p id="cooldown"></p>', '''<h2>Pytania</h2><div id="practiceTools" class="hidden"><p class="green">TRYB PRÓBNY — prawdziwy GPS, bez kart i przerw.</p><button onclick="send('practiceReset')">Wyczyść obszary testowe</button></div><p id="cooldown"></p>''')
+              hs=rep(hs,"show('seekPanel',phase==='search'&&seek);", "show('seekPanel',phase==='search'&&seek);show('practiceTools',!!S.settings?.practice);$('cooldown').classList.toggle('hidden',!!S.settings?.practice);")
+              hs=rep(hs,"show('cardsPanel',phase==='search'&&h);", "show('cardsPanel',phase==='search'&&h&&!S.settings?.practice);")
+              # retain found-confirm UI in practice, which is within cardsPanel
+              hs=rep(hs,"show('cardsPanel',phase==='search'&&h&&!S.settings?.practice);", "show('cardsPanel',phase==='search'&&h&&(!S.settings?.practice||!!S.found?.length));")
+              hs=rep(hs,"'Pytania dostępne, jeśli chowający wybrał kartę.'", "'Pytania dostępne, jeśli chowający wybrał kartę.'")
+              hs=rep(hs,'function drawMap(){', '''// Only exclude cells whose entire area is safely beyond the uncertainty margin.
+          function excludedCell(p,q,b){
+           const err=Number(q.uncertainty)||0;
+           if(q.type==='radar'){
+            const d=distance(p,q.point);return q.answer?d-b>q.radius+err:d+b<q.radius-err;
+           }
+           if(q.type==='direction'){
+            const ns=q.dir==='north'||q.dir==='south';
+            let d=ns?(p.lat-q.point.lat)*111195:(p.lon-q.point.lon)*111195*Math.cos(q.point.lat*Math.PI/180);
+            if(q.dir==='south'||q.dir==='west')d=-d;
+            // Extra margin for longitude scaling across the small city area.
+            const margin=err+b*(ns?1.01:1.1);
+            return q.answer?d< -margin:d>margin;
+           }
+           if(q.type==='thermo'){
+            const delta=distance(p,q.point)-distance(p,q.end);
+            return q.answer?delta< -(err+2*b):delta>err+2*b;
+           }
+           return false;
+          }
+          let maskKey='',maskPath='';
+          function exclusionPath(w,h,left,top,history){
+           const key=JSON.stringify([w,h,left,top,zoom,history]);if(key===maskKey)return maskPath;
+           maskKey=key;let path='',step=4;
+           for(let y=0;y<h;y+=step){const bh=Math.min(step,h-y);let start=-1;
+            for(let x=0;x<w;x+=step){const bw=Math.min(step,w-x),p=inverse(left+x+bw/2,top+y+bh/2);
+             const b=2*Math.max(distance(p,inverse(left+x,top+y)),distance(p,inverse(left+x+bw,top+y+bh)));
+             const excluded=history.some(q=>excludedCell(p,q,b));
+             if(excluded&&start<0)start=x;
+             if(start>=0&&(!excluded||x+bw>=w)){let end=excluded?x+bw:x;path+=`M${start} ${y}h${end-start}v${bh}h${start-end}Z`;start=-1;}
+            }
+           }
+           return maskPath=path;
+          }
+          function drawMap(){''')
+              a=hs.index('for(let q of S.history||[]){if(q.type===\'radar\')'); z=hs.index('if(S.zone)circle',a)
+              hs=hs[:a]+'''const mask=exclusionPath(w,h,left,top,S.history||[]);if(mask)el('path',{d:mask,fill:'#f13e3e66'});'''+hs[z:]
+              hs=hs.replace('Czerwony: wykluczony obszar. Żółty: linia termometru. Okrąg 2 km to granica pilotażowa.','Czerwony: wykluczony obszar środka strefy, z marginesem GPS. Okrąg 2 km to granica pilotażowa.')
+              ts+='''\n test('practice uses real GPS, instant search, repeated questions and reset without cards',()=>{
+           let s=newRoom('Hider',t,{capacity:2,mode:'teams'}),a=s.players[0],b=apply(s,null,'join',{name:'Seeker'},t);
+           apply(s,a.token,'start',{practice:true,hide:25,limit:5},t);assert.equal(s.phase,'hide');assert.throws(()=>apply(s,a.token,'zone',{},t));
+           apply(s,a.token,'sync',{loc:{...CENTER,acc:5,age:0}},t);apply(s,a.token,'zone',{},t+1);assert.equal(s.phase,'search');
+           apply(s,b.token,'sync',{loc:{lat:CENTER.lat+0.009,lon:CENTER.lon,acc:5,age:0}},t+2);
+           apply(s,b.token,'radar',{radius:500},t+2);apply(s,b.token,'radar',{radius:1500},t+2);apply(s,b.token,'direction',{dir:'south'},t+2);
+           assert.deepEqual(s.history.map(q=>q.answer),[false,true,true]);assert.equal(s.offer.length,0);assert.equal(s.cooldown,0);assert.equal(publicView(s,b,t+2).zone,null);
+           apply(s,b.token,'thermoStart',{},t+2);apply(s,b.token,'sync',{loc:{lat:CENTER.lat+0.005,lon:CENTER.lon,acc:5,age:0}},t+3);apply(s,b.token,'thermoEnd',{},t+3);assert.equal(s.history[3].answer,true);
+           assert.throws(()=>apply(s,a.token,'practiceReset',{},t+3));apply(s,b.token,'practiceReset',{},t+3);assert.equal(s.history.length,0);
+           });
+           test('normal game cannot clear exclusions',()=>{let {s,b,now}=ready();assert.throws(()=>apply(s,b.token,'practiceReset',{},now));});
+          '''
+              for p,s in zip((v,g,h,t,w),(vs,gs,hs,ts,ws)):p.write_text(s,encoding='utf-8')
+          PYCODE
+          git diff --check
+          node --test server/game.test.mjs
+          python3 - <<'PYMAP'
+          from pathlib import Path
+          import re
+          s=Path('android/app/src/main/assets/index.html').read_text(encoding='utf-8')
+          js=re.search(r'<script>(.*?)</script>',s,re.S)[1]
+          Path('/tmp/cityhunt-ui.js').write_text(js)
+          # Isolate the exact pure helpers used by the app; no Android runtime required.
+          distance=js.split('const distance=',1)[1].split(';\nfunction make',1)[0]
+          assert distance.endswith('}')
+          funcs=js[js.index('function excludedCell('):js.index('function drawMap(){')]
+          merc=js[js.index('function merc('):js.index('function zoomBy(')]
+          Path('/tmp/cityhunt-map-test.cjs').write_text("const assert=require('node:assert/strict');let zoom=15;const distance="+distance+';\n'+merc+'\n'+funcs+'''\nconst point={lat:53.45198,lon:17.53169};
+          const n=m=>({lat:point.lat+m/111195,lon:point.lon});
+          const e=m=>({lat:point.lat,lon:point.lon+m/(111195*Math.cos(point.lat*Math.PI/180))});
+          for(const answer of [true,false]){
+           const q={type:'radar',point,radius:500,uncertainty:20,answer};
+           assert.equal(excludedCell(n(100),q,0),!answer);assert.equal(excludedCell(n(900),q,0),answer);assert.equal(excludedCell(n(500),q,0),false);
+           assert.equal(excludedCell(n(530),q,20),false);
+          }
+          for(const [dir,positive,negative] of [['north',n(400),n(-400)],['south',n(-400),n(400)],['east',e(400),e(-400)],['west',e(-400),e(400)]])for(const answer of [true,false]){
+           const q={type:'direction',point,dir,answer,uncertainty:20};assert.equal(excludedCell(positive,q,0),!answer);assert.equal(excludedCell(negative,q,0),answer);assert.equal(excludedCell(point,q,0),false);
+          }
+          for(const answer of [true,false]){
+           const q={type:'thermo',point,end:n(400),answer,uncertainty:20};assert.equal(excludedCell(n(20),q,0),answer);assert.equal(excludedCell(n(380),q,0),!answer);assert.equal(excludedCell(n(200),q,0),false);assert.equal(excludedCell(n(215),q,20),false);
+          }
+          const c=merc(point);const radar={type:'radar',point,radius:500,uncertainty:20,answer:false};assert.ok(exclusionPath(100,100,c.x-50,c.y-50,[radar]));assert.equal(exclusionPath(100,100,c.x-50,c.y-50,[]),'');
+          console.log('Map geometry: radar, all 4 directions, thermometer, uncertainty and reset passed.');
+          ''')
+          PYMAP
+          node --check /tmp/cityhunt-ui.js
+          node /tmp/cityhunt-map-test.cjs
+      - name: Deploy existing Cloudflare Worker
+        working-directory: server
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          npm install --no-package-lock
+          npx wrangler deploy
+      - name: Verify deployed server and practice round
+        env:
+          SERVER: ${{ vars.CITYHUNT_SERVER }}
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const base=process.env.SERVER?.replace(/\/+$/,'');
+          assert.equal(base,'https://city-hunt-sepolno.namtsuu.workers.dev');
+          async function get(path,body){
+            const r=await fetch(base+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});
+            const j=await r.json();if(!r.ok||j.error)throw new Error('HTTP '+r.status+': '+(j.error||'request failed'));return j;
+          }
+          let a,b;
+          const act=(p,action,data={})=>get('/room',{code:a.code,token:p.token,action,...data});
+          try {
+            assert.equal((await get('/')).version,'0.3.4');
+            a=await get('/create',{name:'Test Hider',capacity:2,mode:'teams'});
+            b=await get('/room',{action:'join',name:'Test Seeker',code:a.code});
+            await act(a,'start',{practice:true,hide:25,limit:5});
+            const loc={lat:53.45198,lon:17.53169,acc:5,age:0};
+            await act(a,'sync',{loc});
+            assert.equal((await act(a,'zone')).state.phase,'search');
+            await act(b,'sync',{loc:{...loc,lat:loc.lat+0.009}});
+            const q=(await act(b,'radar',{radius:500})).state;
+            assert.equal(q.history[0].answer,false);assert.equal(q.zone,null);
+            assert.equal(q.players.find(p=>p.id!==q.me).loc,null);
+            assert.equal((await act(b,'direction',{dir:'south'})).state.history[1].answer,true);
+            assert.equal((await act(b,'practiceReset')).state.history.length,0);
+            console.log('Live server smoke test with synthetic positions passed.');
+          } finally {
+            if(a?.token)await act(a,'abort').catch(()=>{});
+            for(const p of [b,a])if(p?.token)await act(p,'leave').catch(()=>{});
+          }
+          JS
+      - name: Commit and launch signed APK release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add android/app/build.gradle android/app/src/main/assets/index.html server/game.mjs server/game.test.mjs server/worker.mjs
+          if ! git diff --cached --quiet; then
+            git commit -m 'Release 0.3.4 - GPS map practice and conservative exclusions'
+            git push origin HEAD:main
+          fi
+          gh workflow run release.yml --ref main
