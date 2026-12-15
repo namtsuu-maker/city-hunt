@@ -45,3 +45,15 @@ test('solo lobby test question and cleanup on team change or leave',()=>{
  apply(s,b.token,'leave',{},t);assert.equal(publicView(s,a,t).testQuestion,null);
  s=newRoom('A',t,{capacity:2,mode:'teams'});a=s.players[0];b=apply(s,null,'join',{name:'B'},t);apply(s,b.token,'testAsk',{},t);apply(s,b.token,'team',{team:'A'},t);assert.equal(s.testQuestion,null);
 });
+
+ test('practice uses real GPS, instant search, repeated questions and reset without cards',()=>{
+ let s=newRoom('Hider',t,{capacity:2,mode:'teams'}),a=s.players[0],b=apply(s,null,'join',{name:'Seeker'},t);
+ apply(s,a.token,'start',{practice:true,hide:25,limit:5},t);assert.equal(s.phase,'hide');assert.throws(()=>apply(s,a.token,'zone',{},t));
+ apply(s,a.token,'sync',{loc:{...CENTER,acc:5,age:0}},t);apply(s,a.token,'zone',{},t+1);assert.equal(s.phase,'search');
+ apply(s,b.token,'sync',{loc:{lat:CENTER.lat+0.009,lon:CENTER.lon,acc:5,age:0}},t+2);
+ apply(s,b.token,'radar',{radius:500},t+2);apply(s,b.token,'radar',{radius:1500},t+2);apply(s,b.token,'direction',{dir:'south'},t+2);
+ assert.deepEqual(s.history.map(q=>q.answer),[false,true,true]);assert.equal(s.offer.length,0);assert.equal(s.cooldown,0);assert.equal(publicView(s,b,t+2).zone,null);
+ apply(s,b.token,'thermoStart',{},t+2);apply(s,b.token,'sync',{loc:{lat:CENTER.lat+0.005,lon:CENTER.lon,acc:5,age:0}},t+3);apply(s,b.token,'thermoEnd',{},t+3);assert.equal(s.history[3].answer,true);
+ assert.throws(()=>apply(s,a.token,'practiceReset',{},t+3));apply(s,b.token,'practiceReset',{},t+3);assert.equal(s.history.length,0);
+ });
+ test('normal game cannot clear exclusions',()=>{let {s,b,now}=ready();assert.throws(()=>apply(s,b.token,'practiceReset',{},now));});
