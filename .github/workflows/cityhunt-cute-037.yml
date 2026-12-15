@@ -1,0 +1,161 @@
+name: City Hunt 0.3.7 Cute UI Pack
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Install Cute UI or restore Android 0.3.6 as release 0.3.8
+        type: choice
+        options:
+          - install
+          - rollback-036
+        default: install
+        required: true
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: cityhunt-release
+  cancel-in-progress: false
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Cute UI Pack
+        if: inputs.mode == 'install'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          import re
+          h=Path('android/app/src/main/assets/index.html');g=Path('android/app/build.gradle');j=Path('android/app/src/main/java/pl/cityhunt/MainActivity.java')
+          s=h.read_text();v=g.read_text();a=j.read_text()
+          def rep(s,old,new):
+              assert s.count(old)==1, f'Unexpected baseline: {old[:100]} ({s.count(old)})'
+              return s.replace(old,new,1)
+          old="versionCode 10; versionName '0.3.6'";new="versionCode 11; versionName '0.3.7'"
+          if new in v:
+              assert 'const cutePacks=' in s
+              print('Cute pack already installed');raise SystemExit(0)
+          v=rep(v,old,new)
+          palettes="""Object.assign(palettes,{
+           powder:{label:'Powder Pink · pudrowy róż',bg:'#f9e8ed',surface:'#fff8fa',ink:'#503643',muted:'#765260',accent:'#e4aabd'},
+           baby:{label:'Baby Pink',bg:'#fff0f5',surface:'#fffafd',ink:'#523344',muted:'#79516a',accent:'#f2b6d2'},
+           strawberry:{label:'Strawberry Milk',bg:'#fff1ed',surface:'#fffafa',ink:'#58393d',muted:'#805b60',accent:'#f3b3bd'},
+           kitty:{label:'Kitty Pink ♡',bg:'#fbe8f0',surface:'#fff8fc',ink:'#54384b',muted:'#805c72',accent:'#e9a6c9'},
+           lavender:{label:'Lavender Cat',bg:'#f0eafa',surface:'#fcf9ff',ink:'#453652',muted:'#69577d',accent:'#c9b5ed'},
+           peach:{label:'Peach Mochi',bg:'#fff0e4',surface:'#fffbf6',ink:'#573d35',muted:'#79584b',accent:'#efb99b'},
+           mint:{label:'Soft Mint',bg:'#e7f5ed',surface:'#f9fffb',ink:'#304b40',muted:'#4f6b5e',accent:'#a8d7bf'},
+           sky:{label:'Sky Pastel',bg:'#eaf3ff',surface:'#f9fcff',ink:'#30475f',muted:'#526b85',accent:'#b5d3f4'},
+           milk:{label:'Milky Beige',bg:'#f6eee5',surface:'#fffbf6',ink:'#4f4036',muted:'#726052',accent:'#d9bfa8'},
+           minimal:{label:'Minimal Cute',bg:'#faf2f5',surface:'#ffffff',ink:'#4b3b45',muted:'#715c68',accent:'#e4c4d2'}
+          });
+          """
+          s=rep(s,'const colorFields=',palettes+'const colorFields=')
+          css=r'''
+          /* Optional cute styling, independent of layout and colors. */
+          .cute-art{display:none;pointer-events:none;flex:none;color:var(--ink)}
+          .cute-art svg{display:block;width:100%;height:auto;overflow:visible}
+          #brandCute{width:53px;margin-left:2px}#heroCute{width:105px;margin-left:auto;align-self:center}
+          #hero{display:flex;align-items:center;gap:12px}#hero .hero-copy{flex:1;min-width:0}
+          :root[data-decor]:not([data-decor=none])[data-decor-level=subtle] #brandCute,:root[data-decor]:not([data-decor=none])[data-decor-level=full] #brandCute,:root[data-decor]:not([data-decor=none])[data-decor-level=medium] #brandCute{display:block}
+          :root[data-decor]:not([data-decor=none])[data-decor-level=medium] #heroCute,:root[data-decor]:not([data-decor=none])[data-decor-level=full] #heroCute{display:block}
+          :root[data-decor]:not([data-decor=none])[data-decor-level=full] .panel:not(#mapPanel):not(#error){border-radius:26px;box-shadow:0 6px 18px color-mix(in srgb,var(--accent) 15%,transparent)}
+          :root[data-decor]:not([data-decor=none])[data-decor-level=full] .nav button[aria-current=page]{border-radius:20px}
+          :root[data-layout=compact] #heroCute{width:76px}:root[data-layout=classic] #hero{display:none}
+          .cutegrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+          .cutechoice{min-height:84px;display:grid;justify-items:center;align-content:center;gap:5px;text-align:center;background:var(--surface);font-size:13px;min-width:0}
+          .cutechoice svg{width:62px;height:53px;display:block}.cutechoice[aria-pressed=true]{outline:2px solid var(--accent);outline-offset:-2px;background:var(--soft)}
+          .cutepreview{margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:22px;background:var(--bg)}
+          .cutepreview-head{display:flex;align-items:center;gap:8px;justify-content:space-between}.cutepreview-head strong{font-size:16px}.cutepreview .cute-art{display:block;width:86px}.cutepreview .cute-art:empty{display:none}
+          .cutepreview .preview-card{padding:10px;background:var(--surface);border:1px solid var(--line);border-radius:15px;margin-top:8px}.cutepreview .preview-chip{display:inline-block;background:var(--accent);color:var(--onaccent);font-weight:700;border-radius:20px;padding:6px 14px;margin-top:8px}
+          #decorLevel{width:100%;margin-top:5px}.themechoice[data-theme=powder],.themechoice[data-theme=kitty]{border-radius:16px}
+          @media(max-width:350px){#brandCute{width:36px}#heroCute{width:72px}.cutegrid{gap:6px}.cutechoice{padding:8px}}
+          '''
+          s=rep(s,'</style>',css+'\n</style>')
+          # Don't modify live game panels or map content.
+          s=rep(s,'<div class="hero" id="hero" data-page="play"><div class="eyebrow">Gra terenowa / Sępólno</div><h2>Miasto jest Twoim polem gry.</h2><p>Utwórz pokój lub dołącz do znajomych.</p></div>','<div class="hero" id="hero" data-page="play"><div class="hero-copy"><div class="eyebrow">Gra terenowa / Sępólno</div><h2>Miasto jest Twoim polem gry.</h2><p>Utwórz pokój lub dołącz do znajomych.</p></div><div id="heroCute" class="cute-art" aria-hidden="true"></div></div>')
+          # Find brand safely; insert art at the end of the brand container.
+          s,n=re.subn(r'(<div class="brand"[^>]*>.*?<div class="muted">SĘPÓLNO KRAJEŃSKIE · PILOT</div></div>)(</div>)',r'\1<div id="brandCute" class="cute-art" aria-hidden="true"></div>\2',s,count=1,flags=re.S)
+          assert n==1,'Brand markup changed'
+          settings='''<div class="panel"><div class="eyebrow">Cute UI Pack</div><h2>Dekoracje</h2><p>Łącz dowolne ilustracje z wybranymi kolorami. Każdy telefon zachowuje własny wygląd.</p><div id="cuteGrid" class="cutegrid"></div><label for="decorLevel" style="margin-top:12px">Intensywność ozdób</label><select id="decorLevel"><option value="subtle">Delikatna</option><option value="medium">Średnia</option><option value="full">Pełny cute</option></select><div class="cutepreview" aria-label="Podgląd wyglądu"><div class="cutepreview-head"><div><div class="eyebrow">Podgląd na żywo</div><strong>Miłego polowania!</strong></div><div class="cute-art" id="previewCute" aria-hidden="true"></div></div><div class="preview-card"><small>Przykładowy kafelek</small><h2 style="margin:4px 0">12:34</h2><span class="preview-chip">Rozgrywka</span></div></div><button style="width:100%;margin-top:12px" onclick="resetCuteAppearance()">Przywróć domyślny wygląd</button></div>
+          '''
+          s=rep(s,'<div class="panel"><h2>Własne kolory</h2>',settings+' <div class="panel"><h2>Własne kolory</h2>')
+          # Hand-drawn-style vector illustrations, no remote assets. Static data, no player data in HTML.
+          js=r'''
+          const artWrap=(body)=>'<svg viewBox="0 0 120 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">'+body+'</svg>';
+          const catArt=(fur,blush)=>artWrap(`<g stroke="#785363" stroke-width="2.3"><path d="M22 43Q16 17 26 15L44 30Q60 24 76 30L94 15Q104 17 98 43Q108 54 100 72Q91 88 60 88Q29 88 20 72Q12 54 22 43Z" fill="${fur}"/><path d="M25 25L37 35L26 40ZM95 25L83 35L94 40Z" fill="${blush}" stroke="none"/><path d="M40 56q5-6 10 0M70 56q5-6 10 0" fill="none"/><path d="M57 63q3 4 6 0M60 66q-5 5-9 0M60 66q5 5 9 0" fill="none"/><path d="M11 61l16 2M11 70l16-3M109 61l-16 2M109 70l-16-3" fill="none"/><ellipse cx="36" cy="65" rx="8" ry="4" fill="${blush}" stroke="none"/><ellipse cx="84" cy="65" rx="8" ry="4" fill="${blush}" stroke="none"/><path d="M48 87q-4 9 7 9h10q11 0 7-9" fill="${fur}"/><path d="M92 23q-15-9-13 3q2 8 13 3q14 6 15-3q1-11-15-3Z" fill="${blush}"/></g><path d="M10 19q-7-8-10 0q1 7 10 12q9-5 10-12q-3-8-10 0" fill="${blush}"/>`);
+          const cutePacks={none:{label:'Bez ozdób',art:''},cats:{label:'Cute Cats',art:catArt('#fff2eb','#efaac5')},lavcat:{label:'Lavender Cat',art:catArt('#f0e4ff','#c6a9ec')},bows:{label:'Hearts & Bows',art:artWrap('<g stroke="#a65f80" stroke-width="2.4"><path d="M60 33Q17-2 17 32Q17 61 54 49L36 89L56 80L64 57L82 89L87 72L67 49Q103 61 103 32Q103-2 60 33Z" fill="#f2bad4"/><rect x="51" y="31" width="18" height="21" rx="7" fill="#eaa0bd"/><path d="M18 72Q5 59 3 72Q4 83 18 92Q32 83 33 72Q31 59 18 72Z" fill="#f6cfdd"/><path d="M102 12q-8-8-10 0q0 7 10 13q10-6 10-13q-2-8-10 0Z" fill="#f6cfdd"/></g>')},mochi:{label:'Mochi Bunny',art:artWrap('<g stroke="#946e69" stroke-width="2.3"><path d="M38 43Q19 3 32 4Q45 0 52 37M68 37Q75 0 88 4Q101 3 82 43" fill="#fff7ed"/><path d="M40 31L32 14M80 31L88 14" stroke="#e9b5ac" stroke-width="5"/><ellipse cx="60" cy="63" rx="43" ry="32" fill="#fff7ed"/><circle cx="45" cy="58" r="2.7" fill="#946e69"/><circle cx="75" cy="58" r="2.7" fill="#946e69"/><path d="M55 68q5 5 10 0" fill="none"/><ellipse cx="36" cy="69" rx="7" ry="4" fill="#f1b9b0" stroke="none"/><ellipse cx="84" cy="69" rx="7" ry="4" fill="#f1b9b0" stroke="none"/></g><path d="M103 22l4 9 10 1-8 7 2 10-8-5-8 5 2-10-8-7 10-1Z" fill="#f6d58f"/>')},clouds:{label:'Clouds & Stars',art:artWrap('<g stroke="#7795b9" stroke-width="2.2"><path d="M27 81Q7 81 7 65Q7 49 24 47Q28 23 50 23Q68 23 78 43Q105 37 110 61Q113 81 90 81Z" fill="#ecf5ff"/><path d="M43 60q4-5 8 0M69 60q4-5 8 0M56 69q4 4 8 0" fill="none"/><ellipse cx="38" cy="69" rx="6" ry="3" fill="#f3c1d9" stroke="none"/><ellipse cx="82" cy="69" rx="6" ry="3" fill="#f3c1d9" stroke="none"/></g><g fill="#f4d18e"><path d="M15 5l3 9 9 3-9 3-3 9-3-9-9-3 9-3Z"/><path d="M96 5l4 12 12 4-12 4-4 12-4-12-12-4 12-4Z"/></g>') }};
+          const cuteDefaults={kitty:'cats',lavender:'lavcat',peach:'mochi',strawberry:'bows',sky:'clouds'};
+          const decorLevels=['subtle','medium','full'];
+          function drawCute(){let root=document.documentElement;root.dataset.decor=prefs.decor;root.dataset.decorLevel=prefs.decorLevel;let art=cutePacks[prefs.decor]?.art||'';for(let id of ['brandCute','heroCute','previewCute']){let e=$(id);if(e&&e.innerHTML!==art)e.innerHTML=art;}for(let b of document.querySelectorAll('.cutechoice'))b.setAttribute('aria-pressed',String(b.dataset.pack===prefs.decor));$('decorLevel').value=prefs.decorLevel;}
+          function chooseDecor(key){if(!Object.hasOwn(cutePacks,key))return;prefs.decor=key;saveAppearance();drawCute();}
+          function resetCuteAppearance(){prefs.theme='urban';prefs.colors={...palettes.urban};prefs.layout='cards';prefs.decor='none';prefs.decorLevel='medium';saveAppearance();applyAppearance();}
+          function initCute(){for(let [key,p] of Object.entries(cutePacks)){let b=button(p.label,()=>chooseDecor(key));b.className='cutechoice';b.dataset.pack=key;b.setAttribute('aria-pressed','false');if(p.art){let preview=make('div','');preview.innerHTML=p.art;b.prepend(preview);}$('cuteGrid').append(b);}$('decorLevel').onchange=e=>{if(decorLevels.includes(e.target.value)){prefs.decorLevel=e.target.value;saveAppearance();drawCute();}};}
+          '''
+          s=rep(s,'let prefs={theme:',js+'\nlet prefs={theme:')
+          s=rep(s,"marker:'#3b82f6',players:{}};","marker:'#3b82f6',players:{},decor:'none',decorLevel:'medium'};")
+          s=rep(s,"if(Object.hasOwn(layouts,p.layout))prefs.layout=p.layout;","if(Object.hasOwn(layouts,p.layout))prefs.layout=p.layout;if(Object.hasOwn(cutePacks,p.decor))prefs.decor=p.decor;if(decorLevels.includes(p.decorLevel))prefs.decorLevel=p.decorLevel;")
+          s=rep(s,"function applyAppearance(){let root=","function applyAppearance(){drawCute();let root=")
+          s=rep(s,"prefs.theme=key;prefs.colors={...palettes[key]};saveAppearance();applyAppearance();","prefs.theme=key;prefs.colors={...palettes[key]};if(Object.hasOwn(cuteDefaults,key))prefs.decor=cuteDefaults[key];saveAppearance();applyAppearance();")
+          s=rep(s,'function initAppearance(){for','function initAppearance(){initCute();for')
+          s=rep(s,"txt('appVersion','0.3.6')","txt('appVersion','0.3.7')")
+          s=rep(s,'Rollback kodu do 0.3.4 · GitHub','Rollback kodu do 0.3.6 · GitHub')
+          a=rep(a,'City Hunt 0.3.6 UI z opcją rollback-034. Powstanie wydanie 0.3.7 z kodem Android 0.3.4','City Hunt 0.3.7 Cute UI Pack z opcją rollback-036. Powstanie wydanie 0.3.8 z kodem Android 0.3.6')
+          a=rep(a,'cityhunt-ui-036.yml','cityhunt-cute-037.yml')
+          for p,x in [(h,s),(g,v),(j,a)]:p.write_text('\n'.join(line.rstrip(' \t') for line in x.split('\n')),encoding='utf-8')
+          PYCODE
+      - name: Restore Android 0.3.6 with a higher build number
+        if: inputs.mode == 'rollback-036'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -Fq "versionCode 12; versionName '0.3.8'" android/app/build.gradle; then
+            echo 'Rollback already applied.'
+          else
+            grep -Fq "versionCode 11; versionName '0.3.7'" android/app/build.gradle
+            test "$(git rev-parse 'v0.3.6^{commit}')" = f61dad6c531e4bfe4bd365d9d690af82196182ed
+            git restore --source=v0.3.6 -- android
+            python3 - <<'PY'
+          from pathlib import Path
+          p=Path('android/app/build.gradle'); s=p.read_text()
+          old="versionCode 10; versionName '0.3.6'"
+          assert s.count(old)==1
+          p.write_text(s.replace(old,"versionCode 12; versionName '0.3.8'"))
+          PY
+          fi
+      - name: Check whitespace, game logic and UI syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --check
+          git diff --cached --check
+          node --test server/game.test.mjs
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          s=Path('android/app/src/main/assets/index.html').read_text()
+          Path('/tmp/cityhunt-ui.js').write_text(re.search(r'<script>(.*?)</script>',s,re.S)[1])
+          PY
+          node --check /tmp/cityhunt-ui.js
+      - name: Commit and launch signed APK release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add android
+          if ! git diff --cached --quiet; then
+            git commit -m 'City Hunt 0.3.7 cute themes or rollback'
+            git push origin HEAD:main
+          fi
+          gh workflow run release.yml --ref main
