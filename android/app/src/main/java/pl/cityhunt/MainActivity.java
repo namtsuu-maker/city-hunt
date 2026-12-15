@@ -10,6 +10,14 @@ public class MainActivity extends Activity {
  void startTracking(){if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION},21);return;}startForegroundService(new Intent(this,TrackingService.class));if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},22);}
  @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==21){if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED)startTracking();else Core.error="Włącz dokładną lokalizację w ustawieniach Androida.";}}
  class Bridge {
+
+ @JavascriptInterface public String appearanceLoad(){return getSharedPreferences("cityhunt_appearance",MODE_PRIVATE).getString("prefs","{}");}
+ @JavascriptInterface public void appearanceSave(String json){if(json!=null&&json.length()<=12000){try{new JSONObject(json);getSharedPreferences("cityhunt_appearance",MODE_PRIVATE).edit().putString("prefs",json).apply();}catch(Exception ignored){}}}
+ @JavascriptInterface public String appVersion(){return BuildConfig.VERSION_NAME;}
+ @JavascriptInterface public void appearanceBars(String hex,boolean light){if(hex==null||!hex.matches("#[0-9a-fA-F]{6}"))return;runOnUiThread(()->{int color=android.graphics.Color.parseColor(hex);getWindow().setStatusBarColor(color);getWindow().setNavigationBarColor(color);int flags=getWindow().getDecorView().getSystemUiVisibility();flags=light?flags|ViewFlags():flags&~ViewFlags();getWindow().getDecorView().setSystemUiVisibility(flags);});}
+ private int ViewFlags(){return android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;}
+ @JavascriptInterface public void openRollback(){runOnUiThread(()->new AlertDialog.Builder(MainActivity.this).setTitle("Rollback kodu").setMessage("Właściciel repozytorium: uruchom City Hunt 0.3.6 UI z opcją rollback-034. Powstanie wydanie 0.3.7 z kodem Android 0.3.4 dla wszystkich graczy. Nie cofa serwera. Możesz też natychmiast wybrać klasyczny układ w ustawieniach.").setNegativeButton("Anuluj",null).setPositiveButton("Otwórz GitHub",(d,w)->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/namtsuu-maker/city-hunt/actions/workflows/cityhunt-ui-036.yml")));}catch(Exception e){Core.error="Nie można otworzyć GitHuba.";}}).show());}
+
  @JavascriptInterface public void checkUpdates(){runOnUiThread(()->updater.check(true));}
  @JavascriptInterface public void track(){runOnUiThread(()->startTracking());}
  @JavascriptInterface public void stop(){runOnUiThread(()->stopService(new Intent(MainActivity.this,TrackingService.class)));}

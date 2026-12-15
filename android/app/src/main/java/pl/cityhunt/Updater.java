@@ -45,7 +45,7 @@ final class Updater {
   if(BuildConfig.UPDATE_REPO.isEmpty()){if(manual)alert("Aktualizacje","Ta kompilacja nie jest połączona z repozytorium wydań. Użyj wersji z GitHub Actions.");return;}
   busy=true;
   IO.execute(()->{try{
-   JSONObject m=new JSONObject(new String(fetchSmall(base()+"latest/download/update.json"),java.nio.charset.StandardCharsets.UTF_8));
+   JSONObject m=new JSONObject(new String(fetchSmall(base()+"latest/download/update.json?check="+System.currentTimeMillis()),java.nio.charset.StandardCharsets.UTF_8));
    int code=m.getInt("versionCode");String version=m.getString("versionName"),hash=m.getString("sha256"),tag=m.getString("tag");
    if(!version.matches("[0-9]+\\.[0-9]+\\.[0-9]+")||!tag.equals("v"+version)||!hash.matches("[a-fA-F0-9]{64}"))throw new IOException("Nieprawidłowy manifest wydania.");
    a.runOnUiThread(()->{busy=false;if(!alive())return;if(code<=BuildConfig.VERSION_CODE){if(manual)alert("Aktualizacje","Masz najnowszą wersję: "+BuildConfig.VERSION_NAME);return;}
@@ -57,7 +57,7 @@ final class Updater {
   for(int i=0;i<8;i++){
    String host=url.getHost().toLowerCase(java.util.Locale.ROOT);
    if(!url.getProtocol().equals("https")||!(host.equals("github.com")||host.equals("release-assets.githubusercontent.com")||host.equals("objects.githubusercontent.com"))||url.getUserInfo()!=null||(url.getPort()!=-1&&url.getPort()!=443))throw new IOException("Niedozwolony adres aktualizacji.");
-   HttpURLConnection c=(HttpURLConnection)url.openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(15000);c.setReadTimeout(30000);c.setRequestProperty("User-Agent","CityHunt-Android");int status=c.getResponseCode();
+   HttpURLConnection c=(HttpURLConnection)url.openConnection();c.setInstanceFollowRedirects(false);c.setUseCaches(false);c.setRequestProperty("Cache-Control","no-cache, no-store, max-age=0");c.setRequestProperty("Pragma","no-cache");c.setConnectTimeout(15000);c.setReadTimeout(30000);c.setRequestProperty("User-Agent","CityHunt-Android");int status=c.getResponseCode();
    if(status>=300&&status<400){String next=c.getHeaderField("Location");c.disconnect();if(next==null)throw new IOException("Brak adresu pliku.");url=new URL(url,next);continue;}
    if(status!=200){c.disconnect();throw new IOException("HTTP "+status);}return c;
   }throw new IOException("Zbyt wiele przekierowań.");
