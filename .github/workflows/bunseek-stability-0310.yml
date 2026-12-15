@@ -1,0 +1,212 @@
+name: BunSeek 0.3.10 Stability
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Install BunSeek 0.3.10 or restore 0.3.9 as 0.3.11
+        type: choice
+        options:
+          - install
+          - rollback-039
+        default: install
+        required: true
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: cityhunt-release
+  cancel-in-progress: false
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install connection and GPS stability fixes
+        if: inputs.mode == 'install'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          root=Path('android/app/src/main'); j=root/'java/pl/cityhunt'; h=root/'assets/index.html'; g=Path('android/app/build.gradle')
+          def rep(s,a,b):
+              assert s.count(a)==1, 'Unexpected source: '+a[:120]
+              return s.replace(a,b,1)
+          old="versionCode 13; versionName '0.3.9'"; new="versionCode 14; versionName '0.3.10'"
+          if new in g.read_text():
+              assert (j/'SyncGate.java').exists() and 'function drawConnection(' in h.read_text()
+              print('Already installed'); raise SystemExit(0)
+          gradle=rep(g.read_text(),old,new)
+          # Pure Java retry policy, tested independently of Android.
+          gate='''package pl.cityhunt;
+          final class SyncGate {
+           private boolean queued=false;
+           private int failures=0;
+           private long next=0;
+           synchronized boolean acquire(long now,boolean manual){
+            if(queued||(!manual&&now<next))return false;
+            queued=true;return true;
+           }
+           synchronized void finish(long now,boolean ok){
+            if(ok){failures=0;next=now+4000;}
+            else{failures=Math.min(5,failures+1);next=now+Math.min(30000L,2000L<<failures);}
+            queued=false;
+           }
+           synchronized void reset(){failures=0;next=0;}
+           synchronized long waitMs(long now){return Math.max(0,next-now);}
+          }
+          '''
+          core=(j/'Core.java').read_text()
+          core=rep(core,' static void init(Context c)', ''' static final SyncGate syncGate=new SyncGate();
+           static final java.util.concurrent.atomic.AtomicBoolean actionBusy=new java.util.concurrent.atomic.AtomicBoolean(false);
+           static volatile long lastContact=0;
+           static volatile String connectionError="",gpsIssue="";
+           static volatile boolean sessionInvalid=false;
+           static void scheduleSync(boolean manual){
+            if(get("token").isEmpty()||(!manual&&(sessionInvalid||actionBusy.get())))return;
+            if(!syncGate.acquire(SystemClock.elapsedRealtime(),manual))return;
+            final String token=get("token");
+            queue.execute(()->{boolean ok=false;try{if(token.equals(get("token"))&&!token.isEmpty())ok=request("sync",obj());else ok=true;}finally{syncGate.finish(SystemClock.elapsedRealtime(),ok);}});
+           }
+           static void init(Context c)''')
+          core=rep(core,'static void request(String action,JSONObject b){try{','static boolean request(String action,JSONObject b){boolean sync=action.equals("sync");try{')
+          core=rep(core,'if(r.has("error"))throw new Exception(r.getString("error"));','''if(r.has("error")){
+           String msg=r.getString("error");
+           if(sync){connectionError=msg;sessionInvalid=status==404&&msg.equals("Pokój nie istnieje")||msg.equals("Nieprawidłowa sesja.");return false;}
+           throw new Exception(msg);
+          }if(status!=200)throw new IOException("HTTP "+status);''')
+          core=rep(core,'state=r.getJSONObject("state");if(action.equals("leave"))clear();if(!action.equals("sync")||error.startsWith("Połączenie:"))error="";}finally{con.disconnect();}}catch(Exception e){if(!action.equals("sync"))error=e.getMessage();else if(error.isEmpty()||error.startsWith("Połączenie:"))error="Połączenie: "+e.getMessage();}}', '''state=r.getJSONObject("state");lastContact=SystemClock.elapsedRealtime();connectionError="";sessionInvalid=false;if(action.equals("leave"))clear();if(!sync||error.startsWith("Połączenie:"))error="";return true;}finally{con.disconnect();}}catch(Exception e){String msg=e.getMessage()==null?"Nieznany błąd":e.getMessage();if(sync){connectionError=msg;}else{error=msg;if(e instanceof IOException||e instanceof JSONException)connectionError="Nie potwierdzono operacji. Odśwież pokój przed ponowieniem.";}return false;}}''')
+          core=rep(core,'state=new JSONObject();location=null;error="";}','state=new JSONObject();location=null;error="";lastContact=0;connectionError="";sessionInvalid=false;syncGate.reset();}')
+          core=rep(core,'o.put("error",error);return o.toString();','''o.put("error",error);o.put("syncAge",lastContact==0?-1:Math.max(0,SystemClock.elapsedRealtime()-lastContact));o.put("connectionError",connectionError);o.put("sessionInvalid",sessionInvalid);o.put("retryMs",syncGate.waitMs(SystemClock.elapsedRealtime()));o.put("actionBusy",actionBusy.get());o.put("gpsIssue",gpsIssue);return o.toString();''')
+          # Avoid upload of invalid / stale / mock GPS fixes; server also independently verifies.
+          core=rep(core,'if(l!=null)b.put("loc",l);','if(l!=null&&!l.optBoolean("mock")&&l.optLong("age",Long.MAX_VALUE)<=20000)b.put("loc",l);')
+          main=(j/'MainActivity.java').read_text()
+          main=rep(main,'if(!Core.tracking&&!Core.get("token").isEmpty())Core.queue.execute(()->{if(!Core.tracking&&!Core.get("token").isEmpty())Core.request("sync",Core.obj());});handler.postDelayed(this,5000);','if(!Core.tracking)Core.scheduleSync(false);handler.postDelayed(this,2000);')
+          main=rep(main,'handler.post(refresh);handler.post(lobbyPoll);updater.onResume();','handler.post(refresh);handler.post(lobbyPoll);Core.scheduleSync(true);updater.onResume();')
+          main=rep(main,' @JavascriptInterface public void track()', ' @JavascriptInterface public void syncNow(){Core.scheduleSync(true);}\n @JavascriptInterface public void track()')
+          main=rep(main,'public void send(String action,String json){Core.queue.execute(()->{try{','public void send(String action,String json){if(!Core.actionBusy.compareAndSet(false,true))return;Core.queue.execute(()->{try{')
+          main=rep(main,'Core.request(action,b);if(action.equals("create")','boolean ok=Core.request(action,b);if(ok&&action.equals("create")')
+          main=rep(main,'catch(Exception e){Core.error=e.getMessage();}});}', 'catch(Exception e){Core.error=e.getMessage();}finally{Core.actionBusy.set(false);}});}')
+          main=rep(main,'startForegroundService(new Intent(this,TrackingService.class));','try{startForegroundService(new Intent(this,TrackingService.class));}catch(Exception e){Core.error="Nie można uruchomić GPS: "+e.getMessage();return;}')
+          main=main.replace('BunSeek 0.3.9 z opcją rollback-038','BunSeek 0.3.10 Stability z opcją rollback-039').replace('0.4.0 z kodem Android 0.3.8','0.3.11 z kodem Android 0.3.9').replace('bunseek-039.yml','bunseek-stability-0310.yml')
+          service=(j/'TrackingService.java').read_text()
+          service=rep(service,'Core.queue.execute(()->{if(!running)return;if(!Core.get("token").isEmpty())Core.request("sync",Core.obj());h.postDelayed(this,5000);});','Core.scheduleSync(false);h.postDelayed(this,2000);')
+          service=rep(service,'running=true;Core.tracking=true;lm=getSystemService(LocationManager.class);try{lm.requestLocationUpdates(LocationManager.GPS_PROVIDER,2000,0,this);if(lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER))lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER,5000,0,this);}catch(Exception e){Core.error="GPS: "+e.getMessage();}h.post(poll);','''running=true;Core.tracking=true;Core.location=null;lm=getSystemService(LocationManager.class);boolean registered=false;
+           for(String provider:new String[]{LocationManager.GPS_PROVIDER,LocationManager.NETWORK_PROVIDER})try{lm.requestLocationUpdates(provider,provider.equals(LocationManager.GPS_PROVIDER)?2000:5000,0,this);registered=true;}catch(Exception ignored){}
+           if(!registered){Core.error="GPS: nie udało się uruchomić dostawców lokalizacji.";stopSelf();return START_NOT_STICKY;}
+           updateProviderStatus();h.post(poll);''')
+          service=rep(service,' @Override public void onLocationChanged(Location l){Location old=Core.location;if(old==null||l.getAccuracy()<=old.getAccuracy()+5||l.getElapsedRealtimeNanos()-old.getElapsedRealtimeNanos()>8000000000L)Core.location=new Location(l);}', ''' private void updateProviderStatus(){try{Core.gpsIssue=lm!=null&&(lm.isProviderEnabled(LocationManager.GPS_PROVIDER)||lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER))?"":"Lokalizacja systemowa wyłączona. Włącz ją w telefonie.";}catch(Exception e){Core.gpsIssue="Nie można sprawdzić ustawień GPS.";}if(!Core.gpsIssue.isEmpty())Core.location=null;}
+           @Override public void onProviderEnabled(String provider){updateProviderStatus();}
+           @Override public void onProviderDisabled(String provider){updateProviderStatus();}
+           @Override public void onLocationChanged(Location l){if(!running||l==null||!l.hasAccuracy()||!Float.isFinite(l.getAccuracy())||l.getAccuracy()<=0)return;long age=SystemClock.elapsedRealtimeNanos()-l.getElapsedRealtimeNanos();if(age<0||age>20000000000L)return;boolean mock=Build.VERSION.SDK_INT>=31?l.isMock():l.isFromMockProvider();if(mock){Core.location=null;Core.gpsIssue="Wykryto symulowaną lokalizację.";return;}Core.gpsIssue="";Location old=Core.location;if(old==null||l.getElapsedRealtimeNanos()>=old.getElapsedRealtimeNanos()&&(l.getAccuracy()<=old.getAccuracy()+5||l.getElapsedRealtimeNanos()-old.getElapsedRealtimeNanos()>8000000000L))Core.location=new Location(l); }''')
+          service=rep(service,'Core.tracking=false;Core.location=null;','Core.tracking=false;Core.location=null;Core.gpsIssue="";')
+          service=rep(service,'if(lm!=null)lm.removeUpdates(this);','if(lm!=null)try{lm.removeUpdates(this);}catch(Exception ignored){}')
+          html=h.read_text()
+          html=rep(html,'</style></head><body>', '''.connection-box{border:1px solid var(--line);border-radius:16px;background:var(--surface);padding:11px 13px;margin:10px 0;display:grid;gap:6px}.connection-box .connection-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.connection-box strong{flex:1;min-width:100px}.connection-box button{min-height:44px;font-size:13px}.connection-box small{overflow-wrap:anywhere}.connection-box[data-state=ok] .connection-dot{background:#228b55}.connection-box[data-state=waiting] .connection-dot{background:#d58b23}.connection-box[data-state=lost] .connection-dot{background:#db454d}.connection-dot{width:10px;height:10px;display:inline-block;border-radius:50%;flex:none}.connection-box[data-state=lost]{border-color:#db454d}.connection-box[data-state=waiting]{border-color:#d58b23}
+          </style></head><body>''')
+          html=rep(html,'<div id="error" class="panel warning hidden">','''<div id="connectionBox" class="connection-box hidden" data-state="waiting"><div class="connection-row"><span class="connection-dot" aria-hidden="true"></span><strong id="connectionTitle" role="status">Łączenie…</strong><button onclick="Native.syncNow()" id="syncNow">Odśwież</button></div><small id="connectionDetails"></small><small id="actionProgress" class="hidden">Wysyłanie polecenia…</small></div>
+          <div id="error" class="panel warning hidden">''')
+          html=rep(html,'function update(raw){let old=snap;', '''function drawConnection(){
+           show('connectionBox',!!snap.code);if(!snap.code)return;
+           const age=Number.isFinite(snap.syncAge)?snap.syncAge:-1,seconds=Math.max(0,Math.floor(age/1000)),err=snap.connectionError||'',invalid=!!snap.sessionInvalid;
+           let state='ok',title='Połączono',detail='Ostatnia synchronizacja: '+seconds+' s temu';
+           if(invalid){state='lost';title='Sesja wygasła lub jest nieprawidłowa';detail='Odśwież, aby sprawdzić ponownie. Jeśli problem nie ustąpi, usuń lokalną sesję w zakładce Gra.';}
+           else if(err||age>20000){state='lost';title='Utracono połączenie';detail=(age<0?'Brak synchronizacji.':'Ostatnia synchronizacja: '+seconds+' s temu.')+' Ponawianie automatyczne.';}
+           else if(age<0||age>10000){state='waiting';title='Synchronizacja…';detail=age<0?'Odzyskiwanie zapisanej sesji…':detail;}
+           if(err&&!invalid)detail+=' '+err;
+           if(state==='lost'&&!invalid&&snap.retryMs>0)detail+=' Następna próba za około '+Math.ceil(snap.retryMs/1000)+' s.';
+           $('connectionBox').dataset.state=state;if($('connectionTitle').textContent!==title)txt('connectionTitle',title);if($('connectionDetails').textContent!==detail)txt('connectionDetails',detail);show('actionProgress',!!snap.actionBusy);
+          }
+          function update(raw){let old=snap;''')
+          html=rep(html,'S=snap.state||{};if(!val(', 'S=snap.state||{};drawConnection();if(!val(')
+          html=rep(html,"$('gps').className=g&&g.acc<=25&&g.age<=20000&&!g.mock?'green':'red';", "$('gps').className=snap.tracking&&!snap.gpsIssue&&g&&g.acc<=25&&g.age<=20000&&!g.mock?'green':'red';if(snap.tracking&&snap.gpsIssue)txt('gps',snap.gpsIssue);else if(snap.tracking&&g&&g.age>20000)txt('gps','GPS: pozycja nieaktualna — czekam na nowy sygnał.');else if(snap.tracking&&g&&g.acc>25)txt('gps','GPS ±'+Math.round(g.acc)+' m — za mała dokładność, poczekaj na sygnał.');")
+          html=rep(html,"txt('appVersion','0.3.9')","txt('appVersion','0.3.10')")
+          html=rep(html,'Rollback kodu do 0.3.8','Rollback kodu do 0.3.9')
+          for p,s in [(g,gradle),(h,html),(j/'Core.java',core),(j/'MainActivity.java',main),(j/'TrackingService.java',service),(j/'SyncGate.java',gate)]:
+              p.write_text('\n'.join(x.rstrip(' \t') for x in s.split('\n')),encoding='utf-8')
+          PYCODE
+      - name: Restore Android 0.3.9 with higher build number
+        if: inputs.mode == 'rollback-039'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -Fq "versionCode 15; versionName '0.3.11'" android/app/build.gradle; then
+            echo 'Rollback already applied.'
+          else
+            grep -Fq "versionCode 14; versionName '0.3.10'" android/app/build.gradle
+            test "$(git rev-parse 'v0.3.9^{commit}')" = a46ff8b0cf1910c4f2ef08aa74453f51fad8af84
+            git restore --source=v0.3.9 -- android
+            python3 - <<'PY'
+          from pathlib import Path
+          p=Path('android/app/build.gradle'); s=p.read_text()
+          old="versionCode 13; versionName '0.3.9'"
+          assert s.count(old)==1
+          p.write_text(s.replace(old,"versionCode 15; versionName '0.3.11'"))
+          PY
+          fi
+      - name: Verify unchanged game logic and UI syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --check
+          node --test server/game.test.mjs
+          python3 - <<'PY'
+          from pathlib import Path
+          import re, xml.etree.ElementTree as ET
+          s=Path('android/app/src/main/assets/index.html').read_text()
+          Path('/tmp/bunseek-ui.js').write_text(re.search(r'<script>(.*?)</script>',s,re.S)[1])
+          ET.parse('android/app/src/main/AndroidManifest.xml')
+          PY
+          node --check /tmp/bunseek-ui.js
+          git add android
+          git diff --cached --check
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Test synchronization gate
+        if: inputs.mode == 'install'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > /tmp/SyncGateTest.java <<'JAVA'
+          package pl.cityhunt;
+          public class SyncGateTest {
+           static void check(boolean b){if(!b)throw new AssertionError();}
+           public static void main(String[] args)throws Exception{
+            SyncGate g=new SyncGate();check(g.acquire(0,false));check(!g.acquire(1,false));check(!g.acquire(1,true));g.finish(12000,false);check(g.waitMs(12000)==4000);check(!g.acquire(15999,false));check(g.acquire(16000,false));g.finish(16000,false);check(g.waitMs(16000)==8000);check(g.acquire(16001,true));g.finish(16002,true);check(g.waitMs(16002)==4000);check(!g.acquire(20001,false));check(g.acquire(20002,false));g.finish(20002,false);for(int i=0;i<8;i++){check(g.acquire(30000+i,true));g.finish(30000+i,false);}check(g.waitMs(30007)==30000);g.reset();check(g.waitMs(30007)==0);java.util.concurrent.atomic.AtomicInteger hits=new java.util.concurrent.atomic.AtomicInteger();Thread[] threads=new Thread[32];for(int i=0;i<threads.length;i++)threads[i]=new Thread(()->{if(g.acquire(40000,false))hits.incrementAndGet();});for(Thread t:threads)t.start();for(Thread t:threads)t.join();check(hits.get()==1);g.finish(40000,true);System.out.println("SyncGate: deduplication, backoff, manual retry, reset and 32 concurrent callers passed");
+           }
+          }
+          JAVA
+          mkdir -p /tmp/syncgate-test
+          javac -d /tmp/syncgate-test android/app/src/main/java/pl/cityhunt/SyncGate.java /tmp/SyncGateTest.java
+          java -cp /tmp/syncgate-test pl.cityhunt.SyncGateTest
+      - uses: android-actions/setup-android@v4
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Compile Android before publishing
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          gradle -p android --no-daemon :app:compileDebugJavaWithJavac
+          git diff --cached --check
+      - name: Commit and launch signed APK release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if ! git diff --cached --quiet; then
+            git commit -m 'BunSeek 0.3.10 stability or rollback'
+            git push origin HEAD:main
+          fi
+          gh workflow run release.yml --ref main
