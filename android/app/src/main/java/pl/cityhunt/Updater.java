@@ -29,7 +29,11 @@ final class Updater {
  private File pending;
  Updater(Activity activity){a=activity;}
  private boolean alive(){return !a.isFinishing()&&!a.isDestroyed();}
- private boolean outsideRoom(){return Core.get("token").isEmpty()&&!Core.tracking;}
+ private boolean canInstall(){
+    if(Core.get("token").isEmpty())return true;
+    String phase=Core.state.optString("phase","");
+    return phase.equals("lobby")||phase.equals("between")||phase.equals("finished");
+   }
  private void alert(String title,String message){if(alive())new AlertDialog.Builder(a).setTitle(title).setMessage(message).setPositiveButton("OK",null).show();}
  void onResume(){
   if(permissionPending){permissionPending=false;if(a.getPackageManager().canRequestPackageInstalls()&&pending!=null)install(pending);else {pending=null;alert("Aktualizacja","Nie udzielono zgody na instalację. Możesz spróbować ponownie.");}}
@@ -38,14 +42,13 @@ final class Updater {
  private String base(){return "https://github.com/"+BuildConfig.UPDATE_REPO+"/releases/";}
  void check(boolean manual){
   if(!alive()||busy)return;
-  if(!outsideRoom()){if(manual)alert("Aktualizacje","Najpierw opuść pokój i wyłącz GPS.");return;}
   if(BuildConfig.UPDATE_REPO.isEmpty()){if(manual)alert("Aktualizacje","Ta kompilacja nie jest połączona z repozytorium wydań. Użyj wersji z GitHub Actions.");return;}
   busy=true;
   IO.execute(()->{try{
    JSONObject m=new JSONObject(new String(fetchSmall(base()+"latest/download/update.json"),java.nio.charset.StandardCharsets.UTF_8));
    int code=m.getInt("versionCode");String version=m.getString("versionName"),hash=m.getString("sha256"),tag=m.getString("tag");
    if(!version.matches("[0-9]+\\.[0-9]+\\.[0-9]+")||!tag.equals("v"+version)||!hash.matches("[a-fA-F0-9]{64}"))throw new IOException("Nieprawidłowy manifest wydania.");
-   a.runOnUiThread(()->{busy=false;if(!alive()||!outsideRoom())return;if(code<=BuildConfig.VERSION_CODE){if(manual)alert("Aktualizacje","Masz najnowszą wersję: "+BuildConfig.VERSION_NAME);return;}
+   a.runOnUiThread(()->{busy=false;if(!alive())return;if(code<=BuildConfig.VERSION_CODE){if(manual)alert("Aktualizacje","Masz najnowszą wersję: "+BuildConfig.VERSION_NAME);return;}
     new AlertDialog.Builder(a).setTitle("Dostępna aktualizacja").setMessage("Twoja wersja: "+BuildConfig.VERSION_NAME+"\nNowa wersja: "+version+"\nUstawienia zostaną zachowane.").setNegativeButton("Później",null).setPositiveButton("Pobierz i zainstaluj",(d,w)->download(code,tag,hash)).show();});
   }catch(Exception e){a.runOnUiThread(()->{busy=false;if(manual)alert("Nie udało się sprawdzić aktualizacji",e.getMessage());});}});
  }
@@ -61,7 +64,7 @@ final class Updater {
  }
  private static byte[] fetchSmall(String url)throws Exception{HttpURLConnection c=connect(url);try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1){if(out.size()+n>65536)throw new IOException("Manifest zbyt duży.");out.write(b,0,n);}return out.toByteArray();}finally{c.disconnect();}}
  private void download(int code,String tag,String hash){
-  if(busy||!outsideRoom())return;busy=true;
+  if(busy)return;busy=true;
   ProgressDialog p=new ProgressDialog(a);p.setTitle("Pobieranie aktualizacji");p.setMessage("Weryfikacja pliku APK…");p.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);p.setMax(100);p.setIndeterminate(true);p.setCancelable(false);p.show();
   IO.execute(()->{File f=null;try{
    File dir=new File(a.getCacheDir(),"updates");if(!dir.exists()&&!dir.mkdirs())throw new IOException("Brak miejsca na aktualizację.");f=new File(dir,"CityHunt.apk");
@@ -80,7 +83,7 @@ final class Updater {
   if(x==null||y==null||x.length==0||!new HashSet<>(Arrays.asList(x)).equals(new HashSet<>(Arrays.asList(y))))throw new IOException("Podpis APK jest inny. Instalacja została zablokowana.");
  }
  private void install(File f){
-  if(!alive())return;if(!outsideRoom()){alert("Aktualizacje","Opuść pokój przed instalacją.");return;}
+  if(!alive())return;if(!canInstall()){alert("Aktualizacje","Instalacja jest dostępna po zakończeniu rundy. Jeśli pokój nie jest zsynchronizowany, odśwież go lub usuń nieaktywną sesję.");return;}
   try{if(!a.getPackageManager().canRequestPackageInstalls()){pending=f;permissionPending=true;a.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+a.getPackageName())));return;}
    pending=null;Uri uri=FileProvider.getUriForFile(a,a.getPackageName()+".updates",f);Intent i=new Intent(Intent.ACTION_VIEW);i.setDataAndType(uri,"application/vnd.android.package-archive");i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);a.startActivity(i);
   }catch(Exception e){permissionPending=false;alert("Instalacja nieudana",e.getMessage());}
