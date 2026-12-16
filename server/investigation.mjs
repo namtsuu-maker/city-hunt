@@ -1,0 +1,9 @@
+export const LANDMARKS=[{"id":"center","name":"Środek obszaru gry","lat":53.45198,"lon":17.53169,"source":"BunSeek: dotychczasowe centrum obszaru gry"},{"id":"townhall","name":"Urząd Miejski","lat":53.45666,"lon":17.53818,"source":"https://mapcarta.com/pl/N6013983472"},{"id":"dino","name":"Dino · Kochanowskiego 97","lat":53.44879,"lon":17.51305,"source":"https://kaucja24.pl/punkt/16647"},{"id":"biedronka","name":"Biedronka · Kościuszki 24","lat":53.457806,"lon":17.545057,"source":"https://biedronka.gazetki-promocyjne.net.pl/sklep/biedronka-sepolno-krajenskie-kosciuszki-24b/2623/"},{"id":"polo","name":"POLOmarket · Sienkiewicza 103","lat":53.4434959,"lon":17.5280583,"source":"https://polomarket.gazetki-promocyjne.net.pl/sklep/polomarket-sepolno-krajenskie-henryka-sienkiewicza-103/22308/"}];
+export const MATCH_GROUPS={markets:{name:'Trzy markety (Dino, Biedronka, POLOmarket)',ids:['dino','biedronka','polo']}};
+export const NEW_RADII=[200,300,500,750,1000,1500];
+export const SCAN_RADII=[50,100];
+export const THERMO_DISTANCES=[100,200,300,500,750];
+export const REWARDS={radar:[2,1],direction:[2,1],thermo:[2,1],measure:[3,1],compare:[3,1],match:[3,1],scan:[4,2]};
+export function landmark(id){const p=LANDMARKS.find(x=>x.id===id);if(!p)throw Error('Nieznany punkt odniesienia.');return {id:p.id,name:p.name,lat:p.lat,lon:p.lon};}
+export function groupPoints(id){if(!Object.hasOwn(MATCH_GROUPS,id))throw Error('Nieznana grupa dopasowania.');const g=MATCH_GROUPS[id];if(g.ids.length<2)throw Error('Za mało punktów w grupie.');return g.ids.map(landmark);}
+export function nearest(p,points,distance){const ranks=points.map(x=>({point:x,d:distance(p,x)})).sort((a,b)=>a.d-b.d);if(ranks.length<2||ranks[1].d-ranks[0].d<=2*p.acc)throw Error('GPS zbyt niepewny na granicy dopasowania.');return ranks[0].point;}
