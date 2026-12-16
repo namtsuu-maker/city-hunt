@@ -1,0 +1,243 @@
+name: BunSeek 0.3.14 Finale
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Install finale or restore Android 0.3.13 as 0.3.15 (server stays compatible)
+        type: choice
+        options:
+          - install
+          - rollback-0313
+        default: install
+        required: true
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: cityhunt-release
+  cancel-in-progress: false
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install mascot surprises and match finale
+        if: inputs.mode == 'install'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          root=Path('android/app/src/main'); h=root/'assets/index.html'; j=root/'java/pl/cityhunt/MainActivity.java'; g=Path('android/app/build.gradle'); game=Path('server/game.mjs'); w=Path('server/worker.mjs')
+          def rep(s,a,b):
+           assert s.count(a)==1,'Unexpected source: '+a[:120]
+           return s.replace(a,b,1)
+          old="versionCode 17; versionName '0.3.13'"; new="versionCode 18; versionName '0.3.14'"
+          if new in g.read_text():
+           assert 'function finalResult' in game.read_text() and 'function blastTap' in h.read_text() and Path('server/results.test.mjs').exists()
+           print('Already installed'); raise SystemExit(0)
+          gradle=rep(g.read_text(),old,new)
+          s=game.read_text()
+          s=rep(s,'export function publicView(s,p,now){', '''// Only disclose cumulative player statistics after the match is over.
+          export function finalResult(s){
+           if(s.phase!=='finished')return null;
+           const completed=!s.aborted&&s.scores.length===rounds(s)&&s.scores.length>0;
+           const rows=[...s.scores].sort((a,b)=>b.total-a.total||String(a.id).localeCompare(String(b.id)));
+           const ranked=rows.map((r,i)=>({id:r.id,name:r.name,seconds:r.seconds,bonus:r.bonus,total:r.total,rank:rows.findIndex(x=>x.total===r.total)+1}));
+           const winnerIds=completed?ranked.filter(x=>x.rank===1).map(x=>x.id):[];
+           const players=s.players.map(p=>{const side=mode(s)==='teams'?'team-'+p.team:p.id,r=ranked.find(x=>x.id===side),v=p.progress;return {id:p.id,name:p.name,team:p.team,avatar:p.profile?.avatar||'bunny',frame:p.profile?.frame||'plain',winner:winnerIds.includes(side),rank:completed?r?.rank??null:null,hidden:v?.hidden??r?.seconds??null,bestHide:v?.bestHide??r?.seconds??null,found:v?.found??null,questions:v?.questions??null,meters:Number.isFinite(v?.meters)?Math.round(v.meters):null,bonus:r?.bonus??null,total:r?.total??null};});
+           return {id:s.matchId||String(s.created),completed,practice:!!s.settings.practice,mode:mode(s),roundsDone:rows.length,roundsTotal:rounds(s),winners:players.filter(x=>x.winner).map(x=>({id:x.id,name:x.name,team:x.team,avatar:x.avatar,frame:x.frame})),ranking:ranked,players};
+          }
+          export function publicView(s,p,now){''')
+          s=rep(s,'scores:s.scores,found:s.found,zoneSet:', 'scores:s.scores,result:finalResult(s),found:s.found,zoneSet:')
+          s=rep(s,"if(action==='abort'){if(p.id!==s.host)fail('Tylko gospodarz.');s.phase='finished';", "if(action==='abort'){if(p.id!==s.host)fail('Tylko gospodarz.');if(s.phase==='finished')return p;s.aborted=true;s.phase='finished';")
+          worker=rep(w.read_text(),"version:'0.3.13'","version:'0.3.14'")
+          html=h.read_text()
+          css='''
+          /* BunSeek 0.3.14 — local mascot explosion and final scoreboard */
+          .edge-top.bun-touch{z-index:2;cursor:pointer}
+          .bun-blast-target svg{animation:bunBlastVanish .42s ease-in both!important;transform-origin:center!important}
+          .bun-blast-return svg{animation:bunBlastReturn .52s cubic-bezier(.15,.8,.25,1.3) both!important}
+          @keyframes bunBlastVanish{0%{transform:scale(1)}26%{transform:scale(1.23,.81)}48%{transform:scale(.75,1.2) rotate(-12deg)}68%{transform:scale(1.32);opacity:1}100%{transform:scale(.05) rotate(28deg);opacity:0}}
+          @keyframes bunBlastReturn{0%{transform:scale(0);opacity:0}65%{transform:scale(1.15);opacity:1}100%{transform:scale(1);opacity:1}}
+          .bun-blast-target.bun-blast-wait svg{visibility:hidden!important}
+          .blast-layer{position:fixed;inset:0;pointer-events:none;z-index:110;overflow:hidden}
+          .blast-spark,.blast-smoke,.blast-ring{position:absolute;left:var(--x);top:var(--y);pointer-events:none;transform:translate(-50%,-50%);animation-fill-mode:both}
+          .blast-spark{width:var(--sz);height:var(--sz);border-radius:var(--round);background:var(--col);animation:blastScatter .85s cubic-bezier(.09,.65,.3,1) .18s both}
+          .blast-smoke{width:37px;height:37px;border-radius:50%;background:#c9b8cb;opacity:0;animation:blastSmoke 1.05s ease-out .23s both}
+          .blast-ring{width:38px;height:38px;border:4px solid #efb16b;border-radius:50%;animation:blastRing .68s ease-out .2s both}
+          @keyframes blastScatter{0%{opacity:0;transform:translate(-50%,-50%) scale(.1)}18%{opacity:1}100%{opacity:0;transform:translate(calc(-50% + var(--dx)),calc(-50% + var(--dy))) rotate(var(--rot)) scale(.35)}}
+          @keyframes blastSmoke{0%{opacity:0;transform:translate(-50%,-50%) scale(.15)}20%{opacity:.62}100%{opacity:0;transform:translate(calc(-50% + var(--dx)),calc(-50% + var(--dy))) scale(2.2)}}
+          @keyframes blastRing{0%{opacity:0;transform:translate(-50%,-50%) scale(.2)}25%{opacity:.8}100%{opacity:0;transform:translate(-50%,-50%) scale(5.5)}}
+          #finalOverlay{position:fixed;inset:0;z-index:100;background:#17121acc;display:flex;align-items:flex-start;justify-content:center;overflow:auto;overscroll-behavior:contain;padding:16px 12px 32px}
+          #finalOverlay[hidden]{display:none!important}.final-sheet{position:relative;width:min(100%,560px);margin:auto 0;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:25px;padding:14px;box-shadow:0 12px 40px #0005;overflow:hidden}.final-sheet h2,.final-sheet h3{color:var(--ink)}.final-hero{position:relative;background:var(--surface);border:1px solid var(--line);border-radius:22px;text-align:center;padding:18px 12px 16px;overflow:hidden}.final-hero>*:not(.final-confetti){position:relative;z-index:1}.final-overline{font-size:11px;text-transform:uppercase;letter-spacing:1.6px;color:var(--muted);font-weight:bold}.final-crown{width:52px;margin:0 auto 3px;color:#b78427}.final-crown svg{display:block;width:100%;height:auto}.final-bunny{width:100px;margin:auto}.final-bunny svg{display:block;width:100%;height:auto}.final-winners{font-size:clamp(23px,7vw,37px);line-height:1.12;overflow-wrap:anywhere;margin:8px 0;color:var(--ink)}.final-caption{font-size:14px;color:var(--muted)}.final-ranks,.final-persons{display:grid;gap:8px;margin:12px 0}.final-rank,.final-person{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:12px;min-width:0}.final-rank{display:grid;grid-template-columns:38px minmax(0,1fr) auto;gap:8px;align-items:center}.final-rank[data-winner=true]{border:2px solid #cfa24c}.final-ranknum{display:grid;place-items:center;background:var(--soft);border-radius:12px;width:34px;height:34px;font-weight:bold}.final-rank strong,.final-person strong{overflow-wrap:anywhere}.final-rank small{display:block;line-height:1.3}.final-score{font-variant-numeric:tabular-nums;font-weight:bold;white-space:nowrap;font-size:14px}.final-person-head{display:flex;align-items:center;gap:10px;margin-bottom:8px}.final-person-head .profile-avatar{width:42px;height:42px;flex:0 0 42px;margin:0}.final-person-head>div:last-child{min-width:0}.final-person-head small{display:block}.final-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.final-stat{background:var(--soft);border-radius:10px;padding:8px;min-width:0}.final-stat small{display:block;line-height:1.25}.final-stat strong{font-variant-numeric:tabular-nums;font-size:16px}.final-confetti{position:absolute;inset:0;pointer-events:none;overflow:hidden}.final-confetti i{position:absolute;top:-18px;left:var(--left);width:7px;height:12px;background:var(--col);border-radius:2px;animation:finalConfetti var(--dur) ease-in var(--delay) both}.final-celebrate .final-sheet{animation:finalRise .55s cubic-bezier(.2,.8,.2,1) both}.final-celebrate .final-crown{animation:finalCrown .8s cubic-bezier(.2,.8,.25,1.4) both}.final-celebrate .final-bunny{animation:finalBunny 1.2s ease-out both}.final-celebrate .final-rank{animation:finalRise .45s ease-out both;animation-delay:calc(var(--rank-order)*85ms + 450ms)}
+          @keyframes finalRise{from{transform:translateY(25px);opacity:0}to{transform:translateY(0);opacity:1}}@keyframes finalCrown{from{transform:translateY(-42px) rotate(-25deg);opacity:0}to{transform:none;opacity:1}}@keyframes finalBunny{0%,100%{transform:none}30%{transform:translateY(-15px) rotate(-9deg)}60%{transform:translateY(-8px) rotate(8deg)}}@keyframes finalConfetti{0%{opacity:0;transform:translateY(0) rotate(0)}12%{opacity:1}85%{opacity:1}100%{opacity:0;transform:translateY(280px) rotate(420deg)}}
+          @media(prefers-reduced-motion:reduce){.blast-layer,.final-confetti{display:none!important}.final-celebrate *, .bun-blast-target svg,.bun-blast-return svg{animation:none!important}}
+          '''
+          html=rep(html,'</style></head><body>',css+'\n</style></head><body>')
+          html=rep(html,'<div id="status"></div>','<div id="status"></div><button id="finalOpenPlay" class="primary hidden" style="width:100%;margin-top:8px" onclick="finalOpen(false)">Zobacz wyniki końcowe</button>')
+          html=rep(html,'<h2>Wyniki</h2><div id="scores"></div>','<h2>Wyniki</h2><div id="scores"></div><button id="finalOpenScores" class="primary hidden" style="width:100%;margin-top:8px" onclick="finalOpen(false)">Podsumowanie gry</button>')
+          html=rep(html,'<div id="bunBackground" aria-hidden="true"></div>','''<div id="finalOverlay" role="dialog" aria-modal="true" aria-label="Wyniki końcowe" hidden><div class="final-sheet"><div id="finalContent"></div><button id="finalClose" class="primary" style="width:100%" onclick="finalClose()">Wróć do pokoju</button></div></div><div id="bunBackground" aria-hidden="true"></div>''')
+          html=rep(html,"if(d.dataset.pack!==prefs.decor){d.innerHTML=content;d.dataset.pack=prefs.decor;}","if(d.dataset.pack!==prefs.decor){d.innerHTML=content;d.dataset.pack=prefs.decor;}if(cls==='edge-top'){d.classList.add('bun-touch');d.removeAttribute('aria-hidden');d.setAttribute('role','button');d.setAttribute('aria-label','Pogłaszcz ozdobę');d.tabIndex=0;}")
+          html=rep(html,"events:true,clock:true};","events:true,clock:true,explosions:true};")
+          html=rep(html,"clock:'Animacja licznika'};","clock:'Animacja licznika',explosions:'Niespodzianki maskotek · wybuchy'};")
+          # Hook user interaction, not the existing automatic welcome hop.
+          html=rep(html,'if(m){bunHop(m);if(e.detail>0)m.blur();return;}','if(m){blastTap(m);if(e.detail>0)m.blur();return;}')
+          html=rep(html,"e.preventDefault();bunHop(m);}});bunDraw();","e.preventDefault();if(!e.repeat)blastTap(m);}});bunDraw();")
+          js=r'''
+          const blastCounts=new WeakMap(),blastBusy=new WeakSet();
+          function blastChance(failures){return Math.min(1,.03+.04*Math.max(0,failures));}
+          function blastTap(el){if(!bunEnabled('mascots')||blastBusy.has(el))return;if(!bunEnabled('explosions')){bunHop(el);return;}let n=blastCounts.get(el)||0;if(Math.random()>=blastChance(n)){blastCounts.set(el,n+1);bunHop(el);return;}blastCounts.set(el,0);blastEffect(el);}
+          function blastEffect(el){const rect=el.getBoundingClientRect();if(!rect.width||!rect.height)return;blastBusy.add(el);el.classList.remove('bun-blast-return');el.classList.add('bun-blast-target');let layer=make('div','','blast-layer');layer.setAttribute('aria-hidden','true');layer.style.setProperty('--x',(rect.left+rect.width/2)+'px');layer.style.setProperty('--y',(rect.top+rect.height/2)+'px');document.body.append(layer);layer.append(make('i','','blast-ring'));const colors=['#efb16b','#f4c7d7','#d7b6ef','#ffce83','#ed8d9c','#fff0bc'];for(let i=0;i<24;i++){let p=make('i','','blast-spark'),a=i*Math.PI*2/24,r=45+(i%5)*15;p.style.setProperty('--dx',Math.cos(a)*r+'px');p.style.setProperty('--dy',Math.sin(a)*r+'px');p.style.setProperty('--rot',(i%2?1:-1)*220+'deg');p.style.setProperty('--col',colors[i%colors.length]);p.style.setProperty('--sz',(5+i%4*3)+'px');p.style.setProperty('--round',i%3?'50%':'2px');layer.append(p);}for(let i=0;i<7;i++){let p=make('i','','blast-smoke'),a=i*Math.PI*2/7;p.style.setProperty('--dx',Math.cos(a)*39+'px');p.style.setProperty('--dy',Math.sin(a)*39+'px');layer.append(p);}playEffect();setTimeout(()=>{if(blastBusy.has(el))el.classList.add('bun-blast-wait');},420);setTimeout(()=>layer.remove(),1450);setTimeout(()=>{el.classList.remove('bun-blast-target','bun-blast-wait');if(bunEnabled('explosions'))el.classList.add('bun-blast-return');setTimeout(()=>{el.classList.remove('bun-blast-return');blastBusy.delete(el);},550);},1700);}
+          let finalSeen='',finalCurrent=null,finalFocus=null;
+          function finalStat(parent,label,value){let e=make('div','','final-stat');e.append(make('small',label),make('strong',value));parent.append(e);}
+          function finalDuration(v){return Number.isFinite(v)?time(v):'—';}
+          function finalTeam(t){return t==='A'?'Drużyna A':'Drużyna B';}
+          function finalName(r){if(finalCurrent.mode!=='teams')return r.name;const team=r.id==='team-A'?'A':'B';return finalTeam(team);}
+          function finalBuild(){let r=finalCurrent;if(!r)return;const box=$('finalContent');box.replaceChildren();let hero=make('div','','final-hero');hero.append(make('div',r.practice?'Tryb próbny · bez XP':'Podsumowanie rozgrywki','final-overline'));if(r.completed){const crown=make('div','','final-crown');crown.innerHTML='<svg viewBox="0 0 80 50" aria-hidden="true"><path d="M10 38L4 10l22 16L40 3l14 23 22-16-6 28Z" fill="#f2cf79" stroke="#b78427" stroke-width="3" stroke-linejoin="round"/><path d="M12 43h56" stroke="#b78427" stroke-width="4" stroke-linecap="round"/></svg>';hero.append(crown);}const art=make('div','','final-bunny');art.innerHTML=cutePacks.mochi.art;hero.append(art);let winners=r.winners||[],title=r.completed?(r.ranking.filter(x=>x.rank===1).length>1?'Remis!':r.mode==='teams'?'Zwycięska drużyna!':'Zwycięzca!'):'Gra przerwana';hero.append(make('div',title,'final-overline'));const names=r.completed?winners.map(x=>x.name).join(' · '):'Bez zwycięzcy';hero.append(make('h2',names,'final-winners'));if(r.completed&&r.ranking.length)hero.append(make('div','Wynik: '+finalDuration(r.ranking[0].total),'final-score'));hero.append(make('p',r.completed?(winners.some(x=>x.id===S.me)?'Gratulacje! ♡':'Dobra gra! ♡'):'Wyniki ukończonych rund nie wyznaczają zwycięzcy.','final-caption'));hero.append(make('small','Rundy: '+r.roundsDone+' / '+r.roundsTotal));box.append(hero,make('h3',r.completed?'Klasyfikacja końcowa':'Ukończone rundy'));let ranks=make('div','','final-ranks');for(const [i,row] of r.ranking.entries()){let e=make('div','','final-rank');e.dataset.winner=String(r.completed&&row.rank===1);e.style.setProperty('--rank-order',i);let desc=make('div','');desc.append(make('strong',finalName(row)),make('small','Ukrycie '+finalDuration(row.seconds)+' · karty +'+row.bonus+' min'));e.append(make('span',r.completed?'#'+row.rank:'—','final-ranknum'),desc,make('span',finalDuration(row.total),'final-score'));ranks.append(e);}if(!r.ranking.length)ranks.append(make('p','Nie ukończono żadnej rundy.'));box.append(ranks,make('h3','Statystyki graczy'));let people=make('div','','final-persons');for(const p of [...r.players].sort((a,b)=>(a.rank??999)-(b.rank??999)||String(a.name).localeCompare(String(b.name)))){let e=make('div','','final-person'),head=make('div','','final-person-head');head.append(profileArt(p.avatar,p.frame));let labels=make('div','');labels.append(make('strong',p.name+(p.id===S.me?' (Ty)':'')));if(r.mode==='teams')labels.append(make('small',finalTeam(p.team)));head.append(labels);let grid=make('div','','final-stats');finalStat(grid,'Czas ukrywania',finalDuration(p.hidden));finalStat(grid,'Najlepsze ukrycie',finalDuration(p.bestHide));finalStat(grid,'Znalezieni gracze',p.found??'—');finalStat(grid,'Pytania',p.questions??'—');finalStat(grid,'Dystans (GPS)',Number.isFinite(p.meters)?(p.meters/1000).toFixed(2)+' km':'—');finalStat(grid,'Bonus kart',Number.isFinite(p.bonus)?'+'+p.bonus+' min':'—');e.append(head,grid);people.append(e);}box.append(people,make('p','Czas ukrywania jest liczony od rozpoczęcia poszukiwań; dystans to szacunek GPS.','settingsnote'));}
+          function finalClose(){const el=$('finalOverlay');el.hidden=true;el.classList.remove('final-celebrate');document.body.style.overflow='';if(finalFocus?.isConnected)finalFocus.focus({preventScroll:true});finalFocus=null;}
+          function finalOpen(animate){if(!finalCurrent)return;const el=$('finalOverlay');if(!el.hidden)return;finalFocus=document.activeElement;finalBuild();el.classList.remove('final-celebrate');el.hidden=false;el.scrollTop=0;document.body.style.overflow='hidden';$('finalClose').focus({preventScroll:true});if(animate&&finalCurrent.completed&&bunEnabled('events')){el.classList.add('final-celebrate');const hero=el.querySelector('.final-hero'),conf=make('div','','final-confetti');conf.setAttribute('aria-hidden','true');let c=['#dda750','#dc88ab','#9fb9ec','#b5a0de','#9dc8ac'];for(let i=0;i<28;i++){let p=make('i','');p.style.setProperty('--left',((i*37)%99)+'%');p.style.setProperty('--col',c[i%c.length]);p.style.setProperty('--dur',(1.4+i%4*.18)+'s');p.style.setProperty('--delay',(i%8*.075)+'s');conf.append(p);}hero.prepend(conf);setTimeout(()=>conf.remove(),2500);}}
+          function finalSync(){const r=S.phase==='finished'&&snap.code?S.result:null;finalCurrent=r||null;show('finalOpenPlay',!!r);show('finalOpenScores',!!r);if(!r){if(!$('finalOverlay').hidden)finalClose();finalSeen='';return;}const key=snap.code+':'+r.id;if(key!==finalSeen){finalSeen=key;finalOpen(true);}}
+          function finalInit(){document.addEventListener('keydown',e=>{if($('finalOverlay').hidden)return;if(e.key==='Escape'){e.preventDefault();finalClose();}else if(e.key==='Tab'){e.preventDefault();$('finalClose').focus({preventScroll:true});}});}
+          '''
+          html=rep(html,'function bunHop(e){',js+'\nfunction bunHop(e){')
+          html=rep(html,"S=snap.state||{};profileDraw();drawConnection();","S=snap.state||{};profileDraw();drawConnection();finalSync();")
+          html=rep(html,'initAppearance();','initAppearance();finalInit();')
+          html=rep(html,"txt('appVersion','0.3.13')","txt('appVersion','0.3.14')")
+          html=rep(html,'Rollback kodu do 0.3.12 · GitHub','Rollback kodu do 0.3.13 · GitHub')
+          main=j.read_text().replace('BunSeek 0.3.13 Cards z opcją rollback-0312','BunSeek 0.3.14 Finale z opcją rollback-0313').replace('0.3.14 z kodem Android 0.3.12','0.3.15 z kodem Android 0.3.13').replace('bunseek-cards-0313.yml','bunseek-finale-0314.yml')
+          assert 'rollback-0313' in main
+          for p,v in [(g,gradle),(h,html),(j,main),(game,s),(w,worker)]:p.write_text('\n'.join(l.rstrip(' \t') for l in v.split('\n')),encoding='utf-8')
+          Path('server/results.test.mjs').write_text('''import {test} from 'node:test';
+          import assert from 'node:assert/strict';
+          import {newRoom,apply,publicView,finalResult,CENTER,tick} from './game.mjs';
+          function setup(mode='solo'){let s=newRoom('A',1,{capacity:2,mode});let a=s.players[0],b=apply(s,null,'join',{name:'B'},2);apply(s,a.token,'start',{hide:1,limit:5},1000);return {s,a,b};}
+          function complete(mode='solo',times=[60,120]){let {s,a,b}=setup(mode);for(let i=0;i<2;i++){let h=i?b:a,q=i?a:b,n=1000+i*400000;apply(s,h.token,'sync',{loc:{...CENTER,acc:5,age:0}},n);apply(s,h.token,'zone',{},n);tick(s,n+60000);apply(s,q.token,'sync',{loc:{...CENTER,acc:5,age:0}},n+60000);apply(s,q.token,'found',{},n+60000);apply(s,h.token,'confirm',{},n+60000+times[i]*1000);if(!i)apply(s,a.token,'next',{},401000);}return {s,a,b};}
+          test('no final result or cumulative statistics during live rounds',()=>{let {s,a,b}=setup();assert.equal(finalResult(s),null);assert.equal(publicView(s,b,1000).result,null);assert.equal(publicView(s,a,1000).players[0].progress,undefined);});
+          test('both guests receive same final standings, full stats, no private data',()=>{let {s,a,b}=complete();let r=publicView(s,a,900000).result;assert.deepEqual(r,publicView(s,b,900000).result);assert.equal(r.completed,true);assert.equal(r.winners[0].name,'B');assert.equal(r.players.find(x=>x.id===a.id).hidden,60);assert.equal(r.players.find(x=>x.id===b.id).hidden,120);assert.equal(r.players.find(x=>x.id===a.id).found,1);assert.equal(r.ranking[0].rank,1);assert.ok(!JSON.stringify(r).includes(a.token));assert.ok(!JSON.stringify(r).includes('loc'));});
+          test('ties have joint winners',()=>{let {s}=complete('solo',[60,60]);let r=finalResult(s);assert.equal(r.winners.length,2);assert.ok(r.ranking.every(x=>x.rank===1));});
+          test('team final winners are the players of winning team, card bonus affects ranking',()=>{let {s}=complete('teams');s.scores[0].bonus=5;s.scores[0].total+=300;let r=finalResult(s);assert.equal(r.winners[0].team,'A');assert.equal(r.ranking[0].id,'team-A');});
+          test('aborted games have no winner; finished cannot be overwritten by abort',()=>{let {s,a}=setup();apply(s,a.token,'abort',{},2000);assert.equal(finalResult(s).completed,false);assert.equal(finalResult(s).winners.length,0);let q=complete();apply(q.s,q.a.token,'abort',{},999999);assert.equal(finalResult(q.s).completed,true);});
+          ''',encoding='utf-8')
+          print('Finale and mascot surprises installed.')
+          PYCODE
+      - name: Restore Android 0.3.13 without deleting profiles
+        if: inputs.mode == 'rollback-0313'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -Fq "versionCode 19; versionName '0.3.15'" android/app/build.gradle; then
+            echo 'Rollback already applied.'
+          else
+            grep -Fq "versionCode 18; versionName '0.3.14'" android/app/build.gradle
+            test "$(git rev-parse 'v0.3.13^{commit}')" = fc930e893fa04f36af11c503ec120ad7d0a7f771
+            git restore --source=v0.3.13 --staged --worktree -- android
+            python3 - <<'PY'
+          from pathlib import Path
+          p=Path('android/app/build.gradle'); s=p.read_text()
+          old="versionCode 17; versionName '0.3.13'"
+          assert s.count(old)==1
+          p.write_text(s.replace(old,"versionCode 19; versionName '0.3.15'"))
+          PY
+          fi
+      - name: Verify game, profiles, cards, and UI syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test server/*.test.mjs
+          node --check server/worker.mjs
+          node --check server/profile.mjs
+          node --check server/cards.mjs
+          python3 - <<'PY'
+          from pathlib import Path
+          import re,xml.etree.ElementTree as ET
+          s=Path('android/app/src/main/assets/index.html').read_text()
+          Path('/tmp/bunseek-ui.js').write_text(re.search(r'<script>(.*?)</script>',s,re.S)[1])
+          ET.parse('android/app/src/main/AndroidManifest.xml')
+          PY
+          node --check /tmp/bunseek-ui.js
+          git diff --check
+          git add android/app/build.gradle android/app/src/main server/game.mjs server/worker.mjs server/profile.mjs server/profile.test.mjs server/cards.mjs server/cards.test.mjs server/results.test.mjs
+          git diff --cached --check
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Compile Android before deploying
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          gradle -p android --no-daemon :app:assembleDebug
+          git diff --cached --check
+      - name: Deploy compatible Cloudflare Worker
+        if: inputs.mode == 'install'
+        working-directory: server
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          npm install --no-package-lock
+          npx wrangler deploy
+      - name: Verify live profile endpoint with propagation retries
+        if: inputs.mode == 'install'
+        timeout-minutes: 8
+        env:
+          SERVER: ${{ vars.CITYHUNT_SERVER }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {setTimeout as delay} from 'node:timers/promises';
+          const base=process.env.SERVER;
+          assert.match(base,/^https:\/\/[A-Za-z0-9.-]+$/);
+          const headers={'Cache-Control':'no-cache, no-store, max-age=0','Pragma':'no-cache'};
+          async function check(attempt){
+            const suffix='?verify='+Date.now()+'-'+attempt;
+            const service=await fetch(base+'/'+suffix,{headers,cache:'no-store',signal:AbortSignal.timeout(8000)});
+            assert.equal(service.status,200,'Worker HTTP status');
+            const info=await service.json();
+            assert.equal(info.version,'0.3.14','Worker version not propagated yet');
+            const denied=await fetch(base+'/profile'+suffix,{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({op:'get',key:'invalid'}),signal:AbortSignal.timeout(8000)});
+            assert.equal(denied.status,400,'Invalid credential must be rejected');
+            assert.match((await denied.json()).error,/odzyskiwania/);
+          }
+          let last;
+          for(let attempt=1;attempt<=24;attempt++){
+            try{
+              await check(attempt);
+              last=null;
+              console.log('Live Worker and profile endpoint verified on attempt '+attempt+'.');
+              break;
+            }catch(e){
+              last=e;
+              console.log('Attempt '+attempt+'/24: '+e.message);
+              if(attempt<24)await delay(10000);
+            }
+          }
+          if(last)throw new Error('Worker verification failed after propagation retries: '+last.message);
+          JS
+      - name: Commit and launch signed APK release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if ! git diff --cached --quiet; then
+            git commit -m 'BunSeek 0.3.14 finale or Android rollback'
+            git push origin HEAD:main
+          fi
+          gh workflow run release.yml --ref main
