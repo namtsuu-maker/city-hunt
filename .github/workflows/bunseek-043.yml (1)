@@ -1,0 +1,204 @@
+name: BunSeek 0.4.3
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Update lobby or restore Android 0.4.2 as 0.4.4 (server permissions stay enforced)
+        type: choice
+        options:
+          - install
+          - rollback-042
+        default: install
+        required: true
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: cityhunt-release
+  cancel-in-progress: false
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install host-only team assignment and lobby role
+        if: inputs.mode == 'install'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          root=Path('android/app/src/main'); g=Path('android/app/build.gradle'); h=root/'assets/index.html'; j=root/'java/pl/cityhunt/MainActivity.java'; game=Path('server/game.mjs'); w=Path('server/worker.mjs'); gt=Path('server/game.test.mjs'); test=Path('server/lobby.test.mjs')
+          def rep(s,a,b):
+           assert s.count(a)==1,(a[:160],s.count(a)); return s.replace(a,b,1)
+          old="versionCode 20; versionName '0.4.2'"; new="versionCode 21; versionName '0.4.3'"
+          if new in g.read_text():
+           assert test.exists() and 'function drawLobbyRole' in h.read_text() and "if(p.id!==s.host)fail('Tylko gospodarz przydziela drużyny.');" in game.read_text()
+           raise SystemExit(0)
+          gradle=rep(g.read_text(),old,new)
+          s=game.read_text()
+          s=rep(s,"if(action==='team'){if(s.phase!=='lobby'||mode(s)!=='teams')fail('Drużyny wybiera się w poczekalni.');", "if(action==='team'){if(s.phase!=='lobby'||mode(s)!=='teams')fail('Drużyny wybiera się w poczekalni.');if(p.id!==s.host)fail('Tylko gospodarz przydziela drużyny.');")
+          s=rep(s,"if(!target||(target.id!==p.id&&p.id!==s.host))fail('Brak uprawnień.');","if(!target)fail('Nie znaleziono gracza.');")
+          t=gt.read_text()
+          t=rep(t,"apply(s,b.token,'team',{team:'A'},t);assert.throws(()=>apply(s,a.token,'start',{},t),/Obie drużyny/);","apply(s,a.token,'team',{id:b.id,team:'A'},t);assert.throws(()=>apply(s,a.token,'start',{},t),/Obie drużyny/);")
+          t=rep(t,"apply(s,b.token,'team',{team:'A'},t);assert.equal(s.testQuestion,null);","apply(s,a.token,'team',{id:b.id,team:'A'},t);assert.equal(s.testQuestion,null);")
+          u=h.read_text()
+          css='''
+          .lobby-role{--role-color:#aa80c9;display:grid;grid-template-columns:58px minmax(0,1fr);align-items:center;gap:12px;padding:14px;margin:14px 0 8px;border-radius:20px;border:1.5px solid color-mix(in srgb,var(--role-color) 70%,var(--line));background:color-mix(in srgb,var(--role-color) 14%,var(--surface));color:var(--ink)}
+          .lobby-role[data-role="seeker"]{--role-color:#659bc7}.lobby-role[data-role="unknown"]{--role-color:var(--muted)}.lobby-role-art{width:58px;height:58px;border-radius:18px;background:color-mix(in srgb,var(--role-color) 23%,var(--surface));display:grid;place-items:center}.lobby-role-art svg{width:45px;height:45px;color:var(--ink)}.lobby-role-copy{min-width:0}.lobby-role-eyebrow{font-size:10px;font-weight:800;letter-spacing:1.3px;color:var(--muted)}.lobby-role-name{font-size:23px;font-weight:850;line-height:1.15;letter-spacing:.1px;overflow-wrap:anywhere;margin:3px 0;color:var(--ink)}.lobby-role-note{font-size:12px;color:var(--muted);line-height:1.35}.lobby-role-teams{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:7px}.lobby-role-group{border-radius:11px;padding:8px;background:var(--surface);min-width:0;overflow-wrap:anywhere}.lobby-role-group strong{display:block;font-size:12px;color:var(--ink)}.lobby-role-group small{font-size:11px}.lobby-admin-player{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;border-bottom:1px solid var(--line);padding:10px 0}.lobby-admin-player div{min-width:0;overflow-wrap:anywhere}.lobby-admin-player small{display:block}.lobby-admin-player button{font-size:12px;padding:9px;white-space:normal;max-width:145px}.lobby-admin-player:last-child{border-bottom:0}
+          '''
+          u=rep(u,'</style>',css+'</style>')
+          u=rep(u,'<div id="role" class="muted" style="margin-top:12px"></div>','''<div id="lobbyRole" class="lobby-role hidden" data-role="unknown" aria-live="polite"><div class="lobby-role-art" id="lobbyRoleArt" aria-hidden="true"></div><div class="lobby-role-copy"><div class="lobby-role-eyebrow">TWOJA ROLA · RUNDA 1</div><div class="lobby-role-name" id="lobbyRoleName">Oczekiwanie…</div><div class="lobby-role-note" id="lobbyRoleNote"></div></div><div id="lobbyRoleGroups" class="lobby-role-teams"></div></div><div id="role" class="muted" style="margin-top:12px"></div>''')
+          u=rep(u,'''<h2>Wybierz drużynę</h2><p>Wybierz rolę na pierwszą rundę. Po rundzie nastąpi zamiana ról.</p><div class="row"><button onclick="send('team',{team:'A'})">Chowający</button><button onclick="send('team',{team:'B'})">Szukający</button></div><div id="teamAdmin"></div>''','''<h2>Przydziel drużyny</h2><p>Tylko gospodarz może zmieniać role. Po pierwszej rundzie drużyny zamienią się rolami.</p><div id="teamAdmin"></div>''')
+          u=rep(u,"show('teams',phase==='lobby'&&S.settings?.mode==='teams');drawTest();","show('teams',phase==='lobby'&&S.host&&S.settings?.mode==='teams');drawLobbyRole();drawTest();")
+          u=rep(u,'[S.phase,S.round,S.players?.map','[S.phase,S.round,S.host,S.me,S.players?.map')
+          u=rep(u,"const e=make('div',p.name,'player');e.append(button('Przenieś do: '+teamLabel(p.team==='A'?'B':'A'),()=>send('team',{id:p.id,team:p.team==='A'?'B':'A'})));admin.append(e);","const e=make('div','','lobby-admin-player'),info=make('div','');info.append(make('strong',p.name+(p.id===S.me?' (Ty)':'')),make('small',teamLabel(p.team)));e.append(info,button('Przenieś: '+teamLabel(p.team==='A'?'B':'A'),()=>send('team',{id:p.id,team:p.team==='A'?'B':'A'})));admin.append(e);")
+          rolejs='''function drawLobbyRole(){
+           const active=S.phase==='lobby';show('lobbyRole',active);if(!active){drawLobbyRole.last='';return;}
+           const role=S.testRole==='hider'?'hider':S.testRole==='seeker'?'seeker':'unknown',teamMode=S.settings?.mode==='teams',players=S.players||[];
+           const k=JSON.stringify([snap.code,role,teamMode,S.host,S.me,players.map(p=>[p.id,p.name,p.team])]);if(k===drawLobbyRole.last)return;drawLobbyRole.last=k;
+           const hiding=role==='hider';$('lobbyRole').dataset.role=role;txt('lobbyRoleName',hiding?'CHOWAJĄCY':role==='seeker'?'SZUKAJĄCY':'OCZEKIWANIE');
+           txt('lobbyRoleNote',role==='unknown'?'Czekam na rolę z serwera.':(hiding?'W pierwszej rundzie ukrywasz się.':'W pierwszej rundzie szukasz.')+' '+(teamMode?(S.host?'Przydzielasz drużyny.':'Rolę przydziela gospodarz.'):'Role zmienią się w kolejnych rundach.'));
+           $('lobbyRoleArt').innerHTML=hiding?'<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 23 24 6l20 17M10 21v20h28V21"/><path d="M18 41V29h12v12"/><path d="M18 18q-4-7 0-7t4 6m4 0q1-8 5-6t-1 7"/><ellipse cx="24" cy="22" rx="8" ry="6"/><path d="M21 22h.1m6 0h.1m-4 3q1 1 2 0"/></svg>':'<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="20" cy="20" r="13"/><path d="m30 30 12 12M15 20h10m-5-5v10"/><path d="M36 5v8m-4-4h8"/></svg>';
+           const groups=$('lobbyRoleGroups');groups.replaceChildren();if(role==='unknown')return;for(const [label,isHidden] of [['Chowający',true],['Szukający',false]]){const members=players.filter((p,i)=>(teamMode?p.team==='A':i===0)===isHidden);let cell=make('div','','lobby-role-group');cell.append(make('strong',label+' · '+members.length),make('small',members.map(p=>p.name+(p.id===S.me?' (Ty)':'')).join(', ')||'Brak graczy'));groups.append(cell);}
+          }
+          '''
+          u=rep(u,'function drawTest(){',rolejs+'function drawTest(){')
+          u=rep(u,'Rollback kodu do 0.4.1 · GitHub','Rollback kodu do 0.4.2 · GitHub')
+          u=rep(u,"txt('appVersion','0.4.2')","txt('appVersion','0.4.3')")
+          java=rep(j.read_text(),'BunSeek 0.4.2 z opcją rollback-041. Powstanie wydanie 0.4.3 z kodem Android 0.4.1','BunSeek 0.4.3 z opcją rollback-042. Powstanie wydanie 0.4.4 z kodem Android 0.4.2')
+          java=rep(java,'bunseek-042.yml','bunseek-043.yml')
+          worker=rep(w.read_text(),"version:'0.4.2'","version:'0.4.3'")
+          tests='''import {test} from 'node:test';
+          import assert from 'node:assert/strict';
+          import {newRoom,apply,publicView} from './game.mjs';
+          const now=1000000;
+          function room(mode='teams'){const s=newRoom('Host',now,{capacity:3,mode}),a=s.players[0],b=apply(s,null,'join',{name:'Guest'},now),c=apply(s,null,'join',{name:'Guest2'},now);return {s,a,b,c};}
+          test('guests cannot change their own or other teams, including old clients',()=>{let {s,a,b,c}=room();for(const args of [{team:'A'},{id:b.id,team:'A'},{id:c.id,team:'A'},{id:a.id,team:'B'}])assert.throws(()=>apply(s,b.token,'team',args,now),/Tylko gospodarz/);assert.deepEqual(s.players.map(p=>p.team),['A','B','B']);});
+          test('host can assign any player including self and all lobby roles update',()=>{let {s,a,b,c}=room();apply(s,b.token,'testAsk',{},now);apply(s,a.token,'team',{id:b.id,team:'A'},now);assert.equal(s.testQuestion,null);apply(s,a.token,'team',{team:'B'},now);assert.equal(publicView(s,b,now).testRole,'hider');assert.equal(publicView(s,a,now).testRole,'seeker');assert.equal(publicView(s,c,now).testRole,'seeker');assert.equal(publicView(s,b,now).host,false);apply(s,a.token,'start',{hide:1,limit:5},now);assert.equal(publicView(s,b,now).role,'hider');assert.throws(()=>apply(s,a.token,'team',{id:c.id,team:'A'},now));});
+          test('new host gains team authority after former host leaves',()=>{let {s,a,b,c}=room();apply(s,a.token,'leave',{},now);assert.equal(publicView(s,b,now).host,true);apply(s,b.token,'team',{id:c.id,team:'A'},now);assert.equal(publicView(s,c,now).testRole,'hider');assert.throws(()=>apply(s,c.token,'team',{team:'B'},now));});
+          test('solo lobby preview agrees with first round and host cannot reassign',()=>{let {s,a,b,c}=room('solo');assert.equal(publicView(s,a,now).testRole,'hider');assert.equal(publicView(s,b,now).testRole,'seeker');assert.equal(publicView(s,c,now).testRole,'seeker');assert.throws(()=>apply(s,a.token,'team',{id:b.id,team:'A'},now));apply(s,a.token,'start',{hide:1,limit:5},now);assert.equal(publicView(s,a,now).role,'hider');assert.equal(publicView(s,b,now).role,'seeker');});
+          '''
+          for p,content in [(g,gradle),(game,s),(gt,t),(h,u),(j,java),(w,worker),(test,tests)]:p.write_text('\n'.join(line.rstrip() for line in content.splitlines())+'\n',encoding='utf-8')
+          PYCODE
+      - name: Restore Android 0.4.2 without deleting server profiles
+        if: inputs.mode == 'rollback-042'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -Fq "versionCode 22; versionName '0.4.4'" android/app/build.gradle; then
+            echo 'Rollback already applied.'
+          else
+            grep -Fq "versionCode 21; versionName '0.4.3'" android/app/build.gradle
+            git show v0.4.2:android/app/build.gradle | grep -F "versionCode 20; versionName '0.4.2'"
+            git restore --source=v0.4.2 --staged --worktree -- android
+            python3 - <<'PY'
+          from pathlib import Path
+          p=Path('android/app/build.gradle'); s=p.read_text()
+          old="versionCode 20; versionName '0.4.2'"
+          assert s.count(old)==1
+          p.write_text(s.replace(old,"versionCode 22; versionName '0.4.4'"))
+          PY
+          fi
+      - name: Verify game, profiles, cards, investigation, and UI syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test server/*.test.mjs
+          node --check server/worker.mjs
+          node --check server/profile.mjs
+          node --check server/cards.mjs
+          node --check server/investigation.mjs
+          python3 - <<'PY'
+          from pathlib import Path
+          import re,xml.etree.ElementTree as ET
+          s=Path('android/app/src/main/assets/index.html').read_text()
+          Path('/tmp/bunseek-ui.js').write_text(re.search(r'<script>(.*?)</script>',s,re.S)[1])
+          ET.parse('android/app/src/main/AndroidManifest.xml')
+          PY
+          node --check /tmp/bunseek-ui.js
+          git diff --check
+          git add android/app/build.gradle android/app/src/main server/game.mjs server/worker.mjs server/profile.mjs server/profile.test.mjs server/cards.mjs server/cards.test.mjs server/results.test.mjs server/investigation.mjs server/investigation.test.mjs server/practice-cards.test.mjs server/game.test.mjs server/lobby.test.mjs
+          git diff --cached --check
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Compile Android before deploying
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          gradle -p android --no-daemon :app:assembleDebug
+          git diff --cached --check
+      - name: Deploy compatible Cloudflare Worker
+        if: inputs.mode == 'install'
+        working-directory: server
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          npm install --no-package-lock
+          npx wrangler deploy
+      - name: Verify live profile endpoint with propagation retries
+        if: inputs.mode == 'install'
+        timeout-minutes: 8
+        env:
+          SERVER: ${{ vars.CITYHUNT_SERVER }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {setTimeout as delay} from 'node:timers/promises';
+          const base=process.env.SERVER;
+          assert.match(base,/^https:\/\/[A-Za-z0-9.-]+$/);
+          const headers={'Cache-Control':'no-cache, no-store, max-age=0','Pragma':'no-cache'};
+          async function check(attempt){
+            const suffix='?verify='+Date.now()+'-'+attempt;
+            const service=await fetch(base+'/'+suffix,{headers,cache:'no-store',signal:AbortSignal.timeout(8000)});
+            assert.equal(service.status,200,'Worker HTTP status');
+            const info=await service.json();
+            assert.equal(info.version,'0.4.3','Worker version not propagated yet');
+            const denied=await fetch(base+'/profile'+suffix,{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({op:'get',key:'invalid'}),signal:AbortSignal.timeout(8000)});
+            assert.equal(denied.status,400,'Invalid credential must be rejected');
+            assert.match((await denied.json()).error,/odzyskiwania/);
+          }
+          let last;
+          for(let attempt=1;attempt<=24;attempt++){
+            try{
+              await check(attempt);
+              last=null;
+              console.log('Live Worker and profile endpoint verified on attempt '+attempt+'.');
+              break;
+            }catch(e){
+              last=e;
+              console.log('Attempt '+attempt+'/24: '+e.message);
+              if(attempt<24)await delay(10000);
+            }
+          }
+          if(last)throw new Error('Worker verification failed after propagation retries: '+last.message);
+          JS
+      - name: Commit and launch signed APK release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if ! git diff --cached --quiet; then
+            git commit -m 'BunSeek 0.4.3 lobby roles or Android rollback'
+            git push origin HEAD:main
+          fi
+          gh workflow run release.yml --ref main
