@@ -1,0 +1,353 @@
+name: BunSeek 0.4.5
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Install merged lobby, locations and curse notices or restore earlier Android
+        type: choice
+        options:
+          - install
+          - rollback-044
+        default: install
+        required: true
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: cityhunt-release
+  cancel-in-progress: false
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install host-only team assignment and lobby role
+        if: inputs.mode == 'install'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! grep -Fq "versionCode 20; versionName '0.4.2'" android/app/build.gradle; then
+            echo "Lobby patch not required for this source version."
+            exit 0
+          fi
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          root=Path('android/app/src/main'); g=Path('android/app/build.gradle'); h=root/'assets/index.html'; j=root/'java/pl/cityhunt/MainActivity.java'; game=Path('server/game.mjs'); w=Path('server/worker.mjs'); gt=Path('server/game.test.mjs'); test=Path('server/lobby.test.mjs')
+          def rep(s,a,b):
+           assert s.count(a)==1,(a[:160],s.count(a)); return s.replace(a,b,1)
+          old="versionCode 20; versionName '0.4.2'"; new="versionCode 21; versionName '0.4.3'"
+          if new in g.read_text():
+           assert test.exists() and 'function drawLobbyRole' in h.read_text() and "if(p.id!==s.host)fail('Tylko gospodarz przydziela drużyny.');" in game.read_text()
+           raise SystemExit(0)
+          gradle=rep(g.read_text(),old,new)
+          s=game.read_text()
+          s=rep(s,"if(action==='team'){if(s.phase!=='lobby'||mode(s)!=='teams')fail('Drużyny wybiera się w poczekalni.');", "if(action==='team'){if(s.phase!=='lobby'||mode(s)!=='teams')fail('Drużyny wybiera się w poczekalni.');if(p.id!==s.host)fail('Tylko gospodarz przydziela drużyny.');")
+          s=rep(s,"if(!target||(target.id!==p.id&&p.id!==s.host))fail('Brak uprawnień.');","if(!target)fail('Nie znaleziono gracza.');")
+          t=gt.read_text()
+          t=rep(t,"apply(s,b.token,'team',{team:'A'},t);assert.throws(()=>apply(s,a.token,'start',{},t),/Obie drużyny/);","apply(s,a.token,'team',{id:b.id,team:'A'},t);assert.throws(()=>apply(s,a.token,'start',{},t),/Obie drużyny/);")
+          t=rep(t,"apply(s,b.token,'team',{team:'A'},t);assert.equal(s.testQuestion,null);","apply(s,a.token,'team',{id:b.id,team:'A'},t);assert.equal(s.testQuestion,null);")
+          u=h.read_text()
+          css='''
+          .lobby-role{--role-color:#aa80c9;display:grid;grid-template-columns:58px minmax(0,1fr);align-items:center;gap:12px;padding:14px;margin:14px 0 8px;border-radius:20px;border:1.5px solid color-mix(in srgb,var(--role-color) 70%,var(--line));background:color-mix(in srgb,var(--role-color) 14%,var(--surface));color:var(--ink)}
+          .lobby-role[data-role="seeker"]{--role-color:#659bc7}.lobby-role[data-role="unknown"]{--role-color:var(--muted)}.lobby-role-art{width:58px;height:58px;border-radius:18px;background:color-mix(in srgb,var(--role-color) 23%,var(--surface));display:grid;place-items:center}.lobby-role-art svg{width:45px;height:45px;color:var(--ink)}.lobby-role-copy{min-width:0}.lobby-role-eyebrow{font-size:10px;font-weight:800;letter-spacing:1.3px;color:var(--muted)}.lobby-role-name{font-size:23px;font-weight:850;line-height:1.15;letter-spacing:.1px;overflow-wrap:anywhere;margin:3px 0;color:var(--ink)}.lobby-role-note{font-size:12px;color:var(--muted);line-height:1.35}.lobby-role-teams{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:7px}.lobby-role-group{border-radius:11px;padding:8px;background:var(--surface);min-width:0;overflow-wrap:anywhere}.lobby-role-group strong{display:block;font-size:12px;color:var(--ink)}.lobby-role-group small{font-size:11px}.lobby-admin-player{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;border-bottom:1px solid var(--line);padding:10px 0}.lobby-admin-player div{min-width:0;overflow-wrap:anywhere}.lobby-admin-player small{display:block}.lobby-admin-player button{font-size:12px;padding:9px;white-space:normal;max-width:145px}.lobby-admin-player:last-child{border-bottom:0}
+          '''
+          u=rep(u,'</style>',css+'</style>')
+          u=rep(u,'<div id="role" class="muted" style="margin-top:12px"></div>','''<div id="lobbyRole" class="lobby-role hidden" data-role="unknown" aria-live="polite"><div class="lobby-role-art" id="lobbyRoleArt" aria-hidden="true"></div><div class="lobby-role-copy"><div class="lobby-role-eyebrow">TWOJA ROLA · RUNDA 1</div><div class="lobby-role-name" id="lobbyRoleName">Oczekiwanie…</div><div class="lobby-role-note" id="lobbyRoleNote"></div></div><div id="lobbyRoleGroups" class="lobby-role-teams"></div></div><div id="role" class="muted" style="margin-top:12px"></div>''')
+          u=rep(u,'''<h2>Wybierz drużynę</h2><p>Wybierz rolę na pierwszą rundę. Po rundzie nastąpi zamiana ról.</p><div class="row"><button onclick="send('team',{team:'A'})">Chowający</button><button onclick="send('team',{team:'B'})">Szukający</button></div><div id="teamAdmin"></div>''','''<h2>Przydziel drużyny</h2><p>Tylko gospodarz może zmieniać role. Po pierwszej rundzie drużyny zamienią się rolami.</p><div id="teamAdmin"></div>''')
+          u=rep(u,"show('teams',phase==='lobby'&&S.settings?.mode==='teams');drawTest();","show('teams',phase==='lobby'&&S.host&&S.settings?.mode==='teams');drawLobbyRole();drawTest();")
+          u=rep(u,'[S.phase,S.round,S.players?.map','[S.phase,S.round,S.host,S.me,S.players?.map')
+          u=rep(u,"const e=make('div',p.name,'player');e.append(button('Przenieś do: '+teamLabel(p.team==='A'?'B':'A'),()=>send('team',{id:p.id,team:p.team==='A'?'B':'A'})));admin.append(e);","const e=make('div','','lobby-admin-player'),info=make('div','');info.append(make('strong',p.name+(p.id===S.me?' (Ty)':'')),make('small',teamLabel(p.team)));e.append(info,button('Przenieś: '+teamLabel(p.team==='A'?'B':'A'),()=>send('team',{id:p.id,team:p.team==='A'?'B':'A'})));admin.append(e);")
+          rolejs='''function drawLobbyRole(){
+           const active=S.phase==='lobby';show('lobbyRole',active);if(!active){drawLobbyRole.last='';return;}
+           const role=S.testRole==='hider'?'hider':S.testRole==='seeker'?'seeker':'unknown',teamMode=S.settings?.mode==='teams',players=S.players||[];
+           const k=JSON.stringify([snap.code,role,teamMode,S.host,S.me,players.map(p=>[p.id,p.name,p.team])]);if(k===drawLobbyRole.last)return;drawLobbyRole.last=k;
+           const hiding=role==='hider';$('lobbyRole').dataset.role=role;txt('lobbyRoleName',hiding?'CHOWAJĄCY':role==='seeker'?'SZUKAJĄCY':'OCZEKIWANIE');
+           txt('lobbyRoleNote',role==='unknown'?'Czekam na rolę z serwera.':(hiding?'W pierwszej rundzie ukrywasz się.':'W pierwszej rundzie szukasz.')+' '+(teamMode?(S.host?'Przydzielasz drużyny.':'Rolę przydziela gospodarz.'):'Role zmienią się w kolejnych rundach.'));
+           $('lobbyRoleArt').innerHTML=hiding?'<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 23 24 6l20 17M10 21v20h28V21"/><path d="M18 41V29h12v12"/><path d="M18 18q-4-7 0-7t4 6m4 0q1-8 5-6t-1 7"/><ellipse cx="24" cy="22" rx="8" ry="6"/><path d="M21 22h.1m6 0h.1m-4 3q1 1 2 0"/></svg>':'<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="20" cy="20" r="13"/><path d="m30 30 12 12M15 20h10m-5-5v10"/><path d="M36 5v8m-4-4h8"/></svg>';
+           const groups=$('lobbyRoleGroups');groups.replaceChildren();if(role==='unknown')return;for(const [label,isHidden] of [['Chowający',true],['Szukający',false]]){const members=players.filter((p,i)=>(teamMode?p.team==='A':i===0)===isHidden);let cell=make('div','','lobby-role-group');cell.append(make('strong',label+' · '+members.length),make('small',members.map(p=>p.name+(p.id===S.me?' (Ty)':'')).join(', ')||'Brak graczy'));groups.append(cell);}
+          }
+          '''
+          u=rep(u,'function drawTest(){',rolejs+'function drawTest(){')
+          u=rep(u,'Rollback kodu do 0.4.1 · GitHub','Rollback kodu do 0.4.2 · GitHub')
+          u=rep(u,"txt('appVersion','0.4.2')","txt('appVersion','0.4.3')")
+          java=rep(j.read_text(),'BunSeek 0.4.2 z opcją rollback-041. Powstanie wydanie 0.4.3 z kodem Android 0.4.1','BunSeek 0.4.3 z opcją rollback-042. Powstanie wydanie 0.4.4 z kodem Android 0.4.2')
+          java=rep(java,'bunseek-042.yml','bunseek-043.yml')
+          worker=rep(w.read_text(),"version:'0.4.2'","version:'0.4.3'")
+          tests='''import {test} from 'node:test';
+          import assert from 'node:assert/strict';
+          import {newRoom,apply,publicView} from './game.mjs';
+          const now=1000000;
+          function room(mode='teams'){const s=newRoom('Host',now,{capacity:3,mode}),a=s.players[0],b=apply(s,null,'join',{name:'Guest'},now),c=apply(s,null,'join',{name:'Guest2'},now);return {s,a,b,c};}
+          test('guests cannot change their own or other teams, including old clients',()=>{let {s,a,b,c}=room();for(const args of [{team:'A'},{id:b.id,team:'A'},{id:c.id,team:'A'},{id:a.id,team:'B'}])assert.throws(()=>apply(s,b.token,'team',args,now),/Tylko gospodarz/);assert.deepEqual(s.players.map(p=>p.team),['A','B','B']);});
+          test('host can assign any player including self and all lobby roles update',()=>{let {s,a,b,c}=room();apply(s,b.token,'testAsk',{},now);apply(s,a.token,'team',{id:b.id,team:'A'},now);assert.equal(s.testQuestion,null);apply(s,a.token,'team',{team:'B'},now);assert.equal(publicView(s,b,now).testRole,'hider');assert.equal(publicView(s,a,now).testRole,'seeker');assert.equal(publicView(s,c,now).testRole,'seeker');assert.equal(publicView(s,b,now).host,false);apply(s,a.token,'start',{hide:1,limit:5},now);assert.equal(publicView(s,b,now).role,'hider');assert.throws(()=>apply(s,a.token,'team',{id:c.id,team:'A'},now));});
+          test('new host gains team authority after former host leaves',()=>{let {s,a,b,c}=room();apply(s,a.token,'leave',{},now);assert.equal(publicView(s,b,now).host,true);apply(s,b.token,'team',{id:c.id,team:'A'},now);assert.equal(publicView(s,c,now).testRole,'hider');assert.throws(()=>apply(s,c.token,'team',{team:'B'},now));});
+          test('solo lobby preview agrees with first round and host cannot reassign',()=>{let {s,a,b,c}=room('solo');assert.equal(publicView(s,a,now).testRole,'hider');assert.equal(publicView(s,b,now).testRole,'seeker');assert.equal(publicView(s,c,now).testRole,'seeker');assert.throws(()=>apply(s,a.token,'team',{id:b.id,team:'A'},now));apply(s,a.token,'start',{hide:1,limit:5},now);assert.equal(publicView(s,a,now).role,'hider');assert.equal(publicView(s,b,now).role,'seeker');});
+          '''
+          for p,content in [(g,gradle),(game,s),(gt,t),(h,u),(j,java),(w,worker),(test,tests)]:p.write_text('\n'.join(line.rstrip() for line in content.splitlines())+'\n',encoding='utf-8')
+          PYCODE
+      - name: Install verified reference catalog and uncertainty handling
+        if: inputs.mode == 'install'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          import json,re
+          root=Path('android/app/src/main'); g=Path('android/app/build.gradle'); h=root/'assets/index.html'; j=root/'java/pl/cityhunt/MainActivity.java'; game=Path('server/game.mjs'); w=Path('server/worker.mjs'); inv=Path('server/investigation.mjs'); it=Path('server/investigation.test.mjs')
+          def rep(s,a,b,n=1):
+           assert s.count(a)==n,(a[:160],s.count(a),n)
+           return s.replace(a,b)
+          if "versionCode 23; versionName '0.4.5'" in g.read_text(): raise SystemExit(0)
+          old="versionCode 21; versionName '0.4.3'"; new="versionCode 22; versionName '0.4.4'"
+          if new in g.read_text():
+           assert Path('server/locations.test.mjs').exists() and 'locationsV2' in game.read_text() and 'locationsV2' in h.read_text()
+           raise SystemExit(0)
+          gradle=rep(g.read_text(),old,new)
+          # Coordinates are named FIXED reference anchors, not estimates of property boundaries.
+          # Margins are conservative gameplay allowances, not surveyed error bounds.
+          points=[]
+          def point(id,name,lat,lon,margin,kind,*sources):
+           points.append(dict(id=id,name=name,lat=lat,lon=lon,margin=margin,kind=kind,sources=list(sources)))
+          point('center','Stały środek obszaru gry',53.45198,17.53169,0,'game','BunSeek: stały środek obszaru, nie centrum administracyjne')
+          point('townhall','Urząd Miejski · Kościuszki 11',53.45666,17.53818,20,'public','https://mapcarta.com/pl/N6013983472','https://bip.gmina-sepolno.pl/1632/historia-jednostki-organizacyjne-gminy.html?revision=5340')
+          point('dino','Dino zachód · punkt przy SEP05M',53.448880,17.513550,15,'locker','https://inpost.pl/paczkomat-sepolno-krajenskie','https://www.alipaczka.pl/automaty-paczkowe/automat/inpost-sepolno-krajenskie-wojska-polskiego-97-sep05m')
+          point('dino_s','Dino Sienkiewicza 103 · punkt przy SEP06M',53.442710,17.531440,15,'locker','https://inpost.pl/paczkomat-sepolno-krajenskie-sep06m-sienkiewicza-paczkomaty-kujawsko-pomorskie','https://www.alipaczka.pl/automaty-paczkowe/automat/inpost-sepolno-krajenskie-sienkiewicza-103-sep06m')
+          point('biedronka','Biedronka Kościuszki 24B · punkt przy SEP02A',53.457770,17.544820,15,'locker','https://www.biedronka.pl/pl/shop%2Cid%2C2359%2Ctitle%2Ckosciuszki-24-sepolno-krajenskie','https://automaty.alipaczka.pl/automaty-paczkowe/automat/inpost-sepolno-krajenskie-kosciuszki-24-sep02a')
+          point('polo','POLOmarket · punkt adresowy Kościuszki 22',53.4569,17.5412,60,'address','https://polomarket.pl/sklepy','https://sprawdzadres.pl/kujawsko-pomorskie/sepolno-krajenskie/tadeusza-kosciuszki/22')
+          point('sep02m','SEP02M · Farna 3',53.450910,17.532340,15,'locker','https://inpost.pl/paczkomat-sepolno-krajenskie','https://automaty.alipaczka.pl/automaty-paczkowe/automat/inpost-sepolno-krajenskie-farna-3-sep02m')
+          point('sep01m','SEP01M · Parkowa 3',53.465180,17.529930,15,'locker','https://inpost.pl/paczkomat-sepolno-krajenskie','https://www.alipaczka.pl/automaty-paczkowe/automat/inpost-sepolno-krajenskie-parkowa-3-sep01m')
+          point('sep03m','SEP03M · Stodolna 2',53.449800,17.536500,15,'locker','https://inpost.pl/paczkomat-sepolno-krajenskie','https://automaty.alipaczka.pl/automaty-paczkowe/automat/inpost-sepolno-krajenskie-stodolna-2-sep03m')
+          point('sep01n','SEP01N · Wieniawskiego 33',53.448080,17.520470,15,'locker','https://inpost.pl/paczkomat-sepolno-krajenskie','https://www.alipaczka.pl/automaty-paczkowe/automat/inpost-sepolno-krajenskie-wieniawskiego-33-sep01n')
+          point('sp1','SP nr 1 · Wojska Polskiego 34',53.450644,17.523773,25,'public','https://dostepnemiejsce.pl/pl/000101131/szkola-podstawowa-nr-1','https://bip.gmina-sepolno.pl/1632/jednostki-organizacyjne-gminy.html')
+          point('sp3','SP nr 3 · Szkolna 1',53.457687,17.534996,25,'public','https://dostepnemiejsce.pl/pl/000101131/szkola-podstawowa-nr-3-im-mjra-henryka-sucharskiego','https://bip.gmina-sepolno.pl/1632/jednostki-organizacyjne-gminy.html')
+          point('ckis','Centrum Kultury i Sztuki · Kościuszki 4',53.455061,17.536035,25,'public','https://ckissepolno.com.pl/kontakt/','https://www.kupbilecik.pl/pl/place/588/centrum-kultury-i-sztuki')
+          point('parish','Punkt adresowy parafii św. Bartłomieja · Farna 4',53.4503078,17.5324686,30,'address','https://parafie.net/parafia-sw-bartlomieja-apostola-sepolno-krajenskie/')
+          groups={'markets':dict(name='4 punkty przy wskazanych marketach',ids=['dino','dino_s','biedronka','polo']),'lockers':dict(name='7 wskazanych automatów InPost',ids=['dino','dino_s','biedronka','sep02m','sep01m','sep03m','sep01n']),'schools':dict(name='SP nr 1 i SP nr 3',ids=['sp1','sp3'])}
+          # Catalog date records desk research, not a live survey.
+          base=inv.read_text(); base=re.sub(r'^export const LANDMARKS=.*?;\nexport const MATCH_GROUPS=.*?;\n','export const LANDMARKS='+json.dumps(points,ensure_ascii=False,separators=(',',':'))+';\nexport const MATCH_GROUPS='+json.dumps(groups,ensure_ascii=False,separators=(',',':'))+';\nexport const LOCATION_VERSION="sepolno-2026-12-16";\n',base,count=1,flags=re.M)
+          base=rep(base,'return {id:p.id,name:p.name,lat:p.lat,lon:p.lon};','return {id:p.id,name:p.name,lat:p.lat,lon:p.lon,margin:p.margin};')
+          base=rep(base,"if(ranks.length<2||ranks[1].d-ranks[0].d<=2*p.acc)","if(ranks.length<2||ranks.slice(1).some(x=>x.d-ranks[0].d<=2*p.acc+(ranks[0].point.margin||0)+(x.point.margin||0)))")
+          base+='\nexport function locationCatalog(){return {version:LOCATION_VERSION,checked:"2026-12-16",points:LANDMARKS.map(({id,name,lat,lon,margin,kind})=>({id,name,lat,lon,margin,kind})),groups:Object.entries(MATCH_GROUPS).map(([id,g])=>({id,name:g.name,ids:g.ids})),notice:"Punkty odniesienia, nie granice działek ani wejścia. Grupy są zamkniętymi listami. Netto, Lidl, park i brzeg jeziora nie są jeszcze zweryfikowane współrzędnościowo."};}\n'
+          s=game.read_text()
+          s=rep(s,'landmark,groupPoints,nearest,NEW_RADII','landmark,groupPoints,nearest,locationCatalog,LOCATION_VERSION,NEW_RADII')
+          s=rep(s,'p.practiceCardsV1=options.practiceCardsV1===true;','p.practiceCardsV1=options.practiceCardsV1===true;p.locationsV2=options.locationsV2===true;')
+          s=rep(s,'p.practiceCardsV1=b.practiceCardsV1===true;','p.practiceCardsV1=b.practiceCardsV1===true;p.locationsV2=b.locationsV2===true;')
+          s=rep(s,'settings:s.settings,cardEffects:','settings:s.settings,locationCatalog:p.locationsV2?locationCatalog():undefined,cardEffects:')
+          s=rep(s,'s.matchId=id();','s.settings.locationsV2=s.settings.investigationV1&&b.locationsV2===true&&s.players.every(x=>x.locationsV2===true);s.settings.locationVersion=s.settings.locationsV2?LOCATION_VERSION:null;s.matchId=id();')
+          s=rep(s,"if(action==='radar'||action==='scan')", "if(['measure','compare','match'].includes(action)&&(!s.settings.locationsV2||s.settings.locationVersion!==LOCATION_VERSION))fail('Pomiary i dopasowanie wymagają nowego pokoju oraz wersji 0.4.4+ u wszystkich graczy.');\nif(action==='radar'||action==='scan')")
+          s=rep(s,"d=distance(z,ref);if(Math.abs(d-r)<=err)fail('GPS zbyt niepewny na granicy pomiaru.');question(s,p,now,{type:'measure',point:ref,radius:r,answer:d<r,uncertainty:err", "d=distance(z,ref),margin=err+2*ref.margin;if(Math.abs(d-r)<=margin)fail('Niepewny pomiar: GPS lub położenie punktu odniesienia.');question(s,p,now,{type:'measure',point:ref,radius:r,answer:d<r,uncertainty:margin")
+          s=rep(s,'margin=2*z.acc;if(Math.abs(delta)<=margin)','margin=2*z.acc+a.margin+bref.margin;if(Math.abs(delta)<=margin)')
+          s=rep(s,"uncertainty:2*z.acc,label:'Ten sam najbliższy market co Ty ('+ref.name+')'", "uncertainty:2*z.acc+ref.margin+Math.max(...points.filter(x=>x.id!==ref.id).map(x=>x.margin)),label:'Ten sam najbliższy punkt z grupy co Ty ('+ref.name+')'")
+          worker=rep(w.read_text(),'practiceCardsV1:b.practiceCardsV1===true}', 'practiceCardsV1:b.practiceCardsV1===true,locationsV2:b.locationsV2===true}')
+          worker=rep(worker,"version:'0.4.3'","version:'0.4.4'")
+          u=h.read_text()
+          u=rep(u,'practiceCardsV1:true','practiceCardsV1:true,locationsV2:true',2)
+          u=re.sub(r'^const invPoints=\[.*?\];$', 'const invPoints=()=>S.locationCatalog?.points||[];\nconst invGroups=()=>S.locationCatalog?.groups||[];',u,count=1,flags=re.M)
+          u=rep(u,"desc:'Najbliższy market'","desc:'Najbliższy punkt z grupy'")
+          u=rep(u," if(c.id==='match'){d.append(make('p','Czy najbliższy Tobie z trzech wskazanych marketów jest tym samym, który znajduje się najbliżej mnie?'),make('p','Dino, Biedronka i POLOmarket. To ustalona grupa, nie wszystkie sklepy miasta.','inv-hint'));invAction('Porównaj najbliższy market','match',()=>({group:'markets'}));}",""" if(['match','measure'].includes(c.id)&&(!S.settings.locationsV2||!S.locationCatalog||S.locationCatalog.version!==S.settings.locationVersion||!invPoints().length)){d.append(make('p','Pomiary i dopasowanie wymagają nowego pokoju oraz wersji 0.4.4+ u wszystkich graczy.','inv-hint'),make('p','','inv-lock'));return;}
+           if(c.id==='match'){d.append(make('p','Czy najbliższy Tobie punkt z wybranej grupy jest tym samym, który znajduje się najbliżej mnie?'));const group=invSelect('Grupa punktów',invGroups()),list=make('p','','inv-hint');d.append(list);const refresh=()=>{const g=invGroups().find(x=>x.id===group.value);list.textContent=g?g.ids.map(id=>invPoints().find(x=>x.id===id)?.name||id).join(' • '):'';};group.addEventListener('change',refresh);refresh();invAction('Porównaj najbliższy punkt','match',()=>({group:group.value}));}
+          """)
+          u=rep(u,"if(c.id==='measure'){const a=invSelect('Punkt odniesienia',invPoints);", "if(c.id==='measure'){const a=invSelect('Punkt odniesienia',invPoints());")
+          u=rep(u,"invSelect('Punkt A',invPoints),y=invSelect('Punkt B',invPoints)","invSelect('Punkt A',invPoints()),y=invSelect('Punkt B',invPoints())")
+          u=rep(u," d.append(make('p','','inv-lock'));}",""" if(['measure','match'].includes(c.id)){const cat=S.locationCatalog;d.append(make('p','Baza: '+cat.checked+' · '+cat.points.length+' punktów. '+cat.notice,'inv-hint'));const info=make('details','');info.append(make('summary','Współrzędne punktów i marginesy'));for(const p of cat.points)info.append(make('p',p.name+' · '+p.lat.toFixed(5)+', '+p.lon.toFixed(5)+' · margines '+p.margin+' m','inv-hint'));d.append(info);}
+           d.append(make('p','','inv-lock'));}""")
+          u=rep(u,"const key=[invSelected,!!S.settings.practice,S.thermo?.by||'',S.thermo?.meters||0]","const key=[snap.code,invSelected,!!S.settings.practice,S.thermo?.by||'',S.thermo?.meters||0,S.settings.locationsV2,S.settings.locationVersion,S.locationCatalog?.version]")
+          u=rep(u,"Rollback kodu do 0.4.2 · GitHub","Rollback kodu Android · GitHub")
+          u=rep(u,"txt('appVersion','0.4.3')","txt('appVersion','0.4.4')")
+          java=rep(j.read_text(),'BunSeek 0.4.3 z opcją rollback-042. Powstanie wydanie 0.4.4 z kodem Android 0.4.2','BunSeek 0.4.4 z opcją rollback-043. Powstanie wydanie 0.4.5 z kodem Android 0.4.3 (lub 0.4.2, jeżeli 0.4.3 nie opublikowano)')
+          java=rep(java,'bunseek-043.yml','bunseek-044.yml')
+          # Update existing test fixtures to explicitly opt into the new catalog.
+          t=it.read_text().replace('investigationV1:modern','investigationV1:modern,locationsV2:modern').replace('investigationV1:true,practice','investigationV1:true,locationsV2:true,practice').replace('h.others.length,2','h.others.length,3')
+          # Additional independent verification.
+          tests='''import {test} from 'node:test';
+          import assert from 'node:assert/strict';
+          import {newRoom,apply,publicView,CENTER,tick,distance} from './game.mjs';
+          import {LANDMARKS,MATCH_GROUPS,LOCATION_VERSION,locationCatalog,landmark,nearest} from './investigation.mjs';
+          const t=1_000_000;
+          function ready({all=true,h=CENTER,l={lat:CENTER.lat+.009,lon:CENTER.lon}}={}){const s=newRoom('A',t,{capacity:2,cardsV2:true,investigationV1:true,locationsV2:true}),a=s.players[0],b=apply(s,null,'join',{name:'B',cardsV2:true,investigationV1:true,locationsV2:all},t);apply(s,a.token,'start',{hide:1,limit:10,cardsV2:true,investigationV1:true,locationsV2:true},t);apply(s,a.token,'sync',{loc:{...h,acc:3,age:0}},t);apply(s,a.token,'zone',{},t);tick(s,t+60000);const now=t+60000;apply(s,b.token,'sync',{loc:{...l,acc:3,age:0}},now);return {s,a,b,now};}
+          test('catalog is explicit, unique and geographically bounded; groups reference existing IDs',()=>{assert.equal(LANDMARKS.length,14);assert.equal(new Set(LANDMARKS.map(x=>x.id)).size,14);assert.equal(new Set(LANDMARKS.map(x=>x.lat+','+x.lon)).size,14);for(const p of LANDMARKS){assert.ok(distance(CENTER,p)<2400);assert.ok(p.margin>=0&&p.margin<=60);assert.ok(p.sources.length);assert.ok(p.name.length);}for(const g of Object.values(MATCH_GROUPS)){assert.equal(new Set(g.ids).size,g.ids.length);assert.ok(g.ids.length>=2);for(const id of g.ids)assert.ok(landmark(id));}assert.equal(MATCH_GROUPS.markets.ids.length,4);assert.equal(MATCH_GROUPS.lockers.ids.length,7);assert.equal(MATCH_GROUPS.schools.ids.length,2);assert.match(landmark('polo').name,/Kościuszki 22/);assert.match(landmark('dino_s').name,/Sienkiewicza 103/);assert.equal(locationCatalog().version,LOCATION_VERSION);assert.throws(()=>landmark('lake'));});
+          test('mixed clients and stale catalog cannot ask landmark questions; radar still works',()=>{const q=ready({all:false});assert.equal(q.s.settings.locationsV2,false);for(const action of ['measure','match','compare'])assert.throws(()=>apply(q.s,q.b.token,action,{ref:'polo',group:'markets',a:'polo',b:'townhall'},q.now),/0.4.4/);assert.equal(q.s.history.length,0);assert.equal(q.s.offer.length,0);apply(q.s,q.b.token,'radar',{radius:500},q.now);assert.equal(q.s.offer.length,2);const r=ready();r.s.settings.locationVersion='old';assert.throws(()=>apply(r.s,r.b.token,'measure',{ref:'center'},r.now));});
+          test('server catalog and history contain public anchors only; no hidden reference in match',()=>{const q=ready({h:landmark('sp1'),l:landmark('sp3')});const cat=publicView(q.s,q.b,q.now).locationCatalog;assert.deepEqual(cat,locationCatalog());apply(q.s,q.b.token,'match',{group:'schools'},q.now);const h=q.s.history[0];assert.equal(h.answer,false);assert.equal(h.point.id,'sp3');assert.equal(h.others.length,1);assert.equal(h.hidden,undefined);assert.equal(publicView(q.s,q.b,q.now).zone,null);assert.equal(h.uncertainty,56);assert.equal(q.s.offer.length,3);});
+          test('uncertain location reference produces no history, cooldown or reward',()=>{const p=landmark('polo');const q=ready({h:p,l:{lat:p.lat+.0005,lon:p.lon}});assert.throws(()=>apply(q.s,q.b.token,'measure',{ref:'polo'},q.now),/Niepewny/);assert.equal(q.s.history.length,0);assert.equal(q.s.offer.length,0);assert.equal(q.s.cooldown,0);});
+          test('nearest checks all competing points including larger margin of non-second candidate',()=>{const p={lat:0,lon:0,acc:3};const points=[{id:'a',d:10,margin:0},{id:'b',d:40,margin:0},{id:'c',d:65,margin:60}];assert.throws(()=>nearest(p,points,(_,x)=>x.d));assert.equal(nearest(p,points.slice(0,2),(_,x)=>x.d).id,'a');});
+          test('point uncertainty propagates into measure and compare history',()=>{let q=ready({h:landmark('polo'),l:CENTER});apply(q.s,q.b.token,'measure',{ref:'polo'},q.now);assert.equal(q.s.history[0].uncertainty,126);assert.equal(q.s.history[0].answer,true);q=ready({h:landmark('polo')});apply(q.s,q.b.token,'compare',{a:'polo',b:'center'},q.now);assert.equal(q.s.history[0].uncertainty,66);assert.equal(q.s.history[0].answer,true);});
+          '''
+          # Do not change any files until all patch anchors have been checked.
+          for p,content in [(g,gradle),(h,u),(j,java),(game,s),(w,worker),(inv,base),(it,t),(Path('server/locations.test.mjs'),tests)]:
+           p.write_text('\n'.join(line.rstrip() for line in content.splitlines())+'\n',encoding='utf-8')
+          PYCODE
+      - name: Install curse notices
+        if: inputs.mode == 'install'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          import math,wave,struct
+          root=Path('android/app/src/main'); g=Path('android/app/build.gradle'); h=root/'assets/index.html'; j=root/'java/pl/cityhunt/MainActivity.java'; game=Path('server/game.mjs'); w=Path('server/worker.mjs')
+          def rep(s,a,b):
+           assert s.count(a)==1,(a[:120],s.count(a));return s.replace(a,b,1)
+          old="versionCode 22; versionName '0.4.4'";new="versionCode 23; versionName '0.4.5'"
+          if new in g.read_text():
+           assert 'function curseSync' in h.read_text() and Path('server/curse-notice.test.mjs').exists();raise SystemExit(0)
+          gradle=rep(g.read_text(),old,new)
+          s=game.read_text()
+          s=rep(s,'function resetRound(s,now){','''function curseNotice(s,p,c,now){
+           const event={id:id(),at:now,round:s.round+1,by:p.name,avatar:p.profile?.avatar||'bunny',frame:p.profile?.frame||'plain',name:c.name,description:c.description||('Blokuje wszystkie nowe pytania na '+c.value+' minut.'),type:c.type};
+           s.curseNotices=[...(s.curseNotices||[]),event].slice(-12);
+          }
+          function resetRound(s,now){s.curseNotices=[];''')
+          s=rep(s,'cardEffects:publicEffects(s,now),','curseNotices:!hiding&&s.phase===\'search\'?(s.curseNotices||[]).filter(e=>now-e.at<=30000):[],cardEffects:publicEffects(s,now),')
+          s=rep(s,'s.curseUntil=now+c.value*60000;s.hand.splice(i,1);return p;','s.curseUntil=now+c.value*60000;curseNotice(s,p,c,now);s.hand.splice(i,1);return p;')
+          s=rep(s,' s.hand.splice(i,1);return p;\n}\nif(action===\'solveCard\')',' if(c.type===\'curse\'||c.type===\'challenge\')curseNotice(s,p,c,now);\n s.hand.splice(i,1);return p;\n}\nif(action===\'solveCard\')')
+          u=h.read_text()
+          css='''
+          #curseOverlay[hidden]{display:none!important}#curseOverlay{position:fixed;inset:0;z-index:95;display:grid;place-items:center;padding:18px;background:#1a1025b8;overflow:auto;pointer-events:none}.curse-sheet{pointer-events:auto;width:min(100%,330px);max-height:90vh;overflow:auto;text-align:center;padding:19px;border-radius:26px;background:linear-gradient(155deg,#48233f,#26182f);color:#fff3f7;border:2px solid #e095b7;box-shadow:0 12px 55px #16091caa}.curse-sheet h2{color:#fff3f7;font-size:23px;margin:6px 0}.curse-sheet p{color:#f5dbe8;line-height:1.45;margin:8px 0}.curse-overline{font-size:11px;letter-spacing:2px;color:#ffc4d8;font-weight:800}.curse-art{width:156px;height:145px;margin:8px auto;display:grid;place-items:center}.curse-art svg{width:100%;height:100%;overflow:visible}.curse-sheet button{background:#f3c6db;color:#3b2338;border:1px solid #f9dbe8;width:100%;margin-top:10px}.curse-motion{animation:curse-flash .42s ease-out}.curse-motion .curse-sheet{animation:curse-drop .65s cubic-bezier(.15,.8,.25,1.15)}@keyframes curse-flash{0%{background:#2b1425ec}100%{background:#1a1025b8}}@keyframes curse-drop{0%{opacity:0;transform:translateY(-65px) scale(.65) rotate(-8deg)}50%{opacity:1;transform:translateY(0) scale(1.05) rotate(3deg)}70%{transform:translateX(-5px) rotate(-2deg)}85%{transform:translateX(4px) rotate(1deg)}100%{transform:none}}@media(prefers-reduced-motion:reduce){.curse-motion,.curse-motion .curse-sheet{animation:none}}
+          '''
+          u=rep(u,'</style>',css+'</style>')
+          u=rep(u,'<div id="finalOverlay"','<div id="curseOverlay" role="status" aria-live="polite" hidden><div class="curse-sheet"><div class="curse-overline">RZUCONO KLĄTWĘ!</div><div id="curseArt" class="curse-art" aria-hidden="true"></div><p id="curseBy"></p><h2 id="curseName"></h2><p id="curseDescription"></p><button onclick="curseClose()">Rozumiem</button></div></div><div id="finalOverlay"')
+          js='''let curseSeen=new Set(),curseRoom='',curseTimer=0,curseQueue=[];
+          function evilArt(key){const cat=key==='cat'||key==='lavcat',cloud=key==='cloud',fur=key==='gold'?'#f7d27b':key==='lavcat'?'#ded0fa':cloud?'#e7f2ff':'#fff2e5';const shape=cloud?'<path d="M22 84Q2 82 7 62Q9 48 24 47Q28 23 50 23Q68 23 78 43Q105 37 110 61Q113 82 90 84Z"/>':cat?'<path d="M22 43L20 13L44 30Q60 24 76 30L100 13L98 43Q110 58 99 76Q87 92 60 92Q33 92 21 76Q10 58 22 43Z"/>':'<path d="M38 43Q19 3 32 4Q45 0 52 37M68 37Q75 0 88 4Q101 3 82 43"/><ellipse cx="60" cy="63" rx="43" ry="32"/>';return '<svg viewBox="0 -10 120 118" aria-hidden="true"><circle cx="60" cy="54" r="47" fill="#d577b0" opacity=".17"/><g fill="'+fur+'" stroke="#674251" stroke-width="2.3" stroke-linejoin="round">'+shape+'</g><g fill="#d94870" stroke="#792b49" stroke-width="2"><path d="M24 45Q8 30 18 10Q19 27 39 36Z"/><path d="M96 45Q112 30 102 10Q101 27 81 36Z"/></g><g stroke="#593344" stroke-linecap="round" stroke-width="3" fill="none"><path d="M37 52l14 7m32-7-14 7"/><path d="M40 60q5 5 10 0m20 0q5 5 10 0"/><path d="M45 70Q60 90 78 67Q60 76 45 70Z" fill="#593344"/><path d="M52 73l4 5 3-3m9-2 2 4 4-6" stroke="none" fill="#fff"/></g><ellipse cx="32" cy="69" rx="7" ry="4" fill="#f2a4b9"/><ellipse cx="88" cy="69" rx="7" ry="4" fill="#f2a4b9"/></svg>';}
+          function curseClose(){clearTimeout(curseTimer);$('curseOverlay').hidden=true;$('curseOverlay').classList.remove('curse-motion');if(curseQueue.length&&S.phase==='search'&&S.role==='seeker')curseShow(curseQueue.shift());}
+          function curseShow(e){const el=$('curseOverlay');$('curseArt').innerHTML=evilArt(e.avatar);txt('curseBy',e.by+' rzuca klątwę!');txt('curseName',e.name);txt('curseDescription',e.description);el.hidden=false;el.classList.remove('curse-motion');if(bunEnabled('events')){void el.offsetWidth;el.classList.add('curse-motion');}if(prefs.sound!=='none'&&prefs.volume>0){try{Native.playClick('curse',prefs.volume);}catch(e){}}clearTimeout(curseTimer);curseTimer=setTimeout(curseClose,4500);}
+          function curseSync(){const room=snap.code+':'+S.round;if(room!==curseRoom){curseRoom=room;curseSeen.clear();curseQueue=[];curseClose();}if(!snap.code||S.phase!=='search'||S.role!=='seeker'){curseQueue=[];curseClose();return;}for(const e of S.curseNotices||[]){if(!e.id||curseSeen.has(e.id))continue;curseSeen.add(e.id);curseQueue.push(e);}if($('curseOverlay').hidden&&curseQueue.length)curseShow(curseQueue.shift());}
+          '''
+          u=rep(u,'function cardStatus(now){',js+'function cardStatus(now){')
+          u=rep(u,'S=snap.state||{};profileDraw();','S=snap.state||{};curseSync();profileDraw();')
+          u=rep(u,"txt('appVersion','0.4.4')","txt('appVersion','0.4.5')")
+          java=rep(j.read_text(),'BunSeek 0.4.4 z opcją rollback-043. Powstanie wydanie 0.4.5 z kodem Android 0.4.3 (lub 0.4.2, jeżeli 0.4.3 nie opublikowano)','BunSeek 0.4.5 z opcją rollback-044. Powstanie wydanie 0.4.6 z wcześniejszym kodem Android')
+          java=rep(java,'bunseek-044.yml','bunseek-045.yml')
+          java=rep(java,'"pop","bell","bunny"};','"pop","bell","bunny","curse"};')
+          java=rep(java,'R.raw.click_bunny};','R.raw.click_bunny,R.raw.click_curse};')
+          worker=rep(w.read_text(),"version:'0.4.4'","version:'0.4.5'")
+          tests='''import {test} from 'node:test';
+          import assert from 'node:assert/strict';
+          import {newRoom,apply,publicView,CENTER,tick} from './game.mjs';
+          import {CATALOG} from './cards.mjs';
+          function ready(){const t=1000000,s=newRoom('Caster',t,{capacity:3,cardsV2:true}),a=s.players[0],b=apply(s,null,'join',{name:'B',cardsV2:true},t),c=apply(s,null,'join',{name:'C',cardsV2:true},t);a.profile={avatar:'lavcat',frame:'bow'};apply(s,a.token,'start',{hide:1,limit:10,cardsV2:true},t);apply(s,a.token,'sync',{loc:{...CENTER,acc:3,age:0}},t);apply(s,a.token,'zone',{},t);tick(s,t+60000);return {s,a,b,c,now:t+60000};}
+          test('curse event identical for all seekers, not hider, no secret data',()=>{const {s,a,b,c,now}=ready();s.hand=[{...CATALOG.find(x=>x.key==='radio5'),id:'card'}];apply(s,a.token,'play',{id:'card'},now);const events=publicView(s,b,now).curseNotices;assert.equal(events.length,1);assert.deepEqual(events,publicView(s,c,now).curseNotices);assert.deepEqual(publicView(s,a,now).curseNotices,[]);assert.equal(events[0].avatar,'lavcat');assert.equal(events[0].by,'Caster');assert.equal(events[0].description,CATALOG.find(x=>x.key==='radio5').description);assert.ok(!JSON.stringify(events).includes(a.token));assert.deepEqual(publicView(s,b,now+31000).curseNotices,[]);});
+          test('rejected curse and ability do not emit, challenge does',()=>{const {s,a,b,now}=ready();s.hand=[{...CATALOG.find(x=>x.key==='bank'),id:'bank'},{...CATALOG.find(x=>x.key==='quiz1'),id:'quiz'}];assert.throws(()=>apply(s,b.token,'play',{id:'quiz'},now));apply(s,a.token,'play',{id:'bank'},now);assert.equal(publicView(s,b,now).curseNotices.length,0);apply(s,a.token,'play',{id:'quiz'},now);assert.equal(publicView(s,b,now).curseNotices[0].type,'challenge');tick(s,s.searchEnd);assert.equal(publicView(s,b,s.searchEnd).curseNotices.length,0);});
+          '''
+          for p,c in [(g,gradle),(h,u),(j,java),(game,s),(w,worker),(Path('server/curse-notice.test.mjs'),tests)]:p.write_text('\n'.join(x.rstrip() for x in c.splitlines())+'\n',encoding='utf-8')
+          with wave.open(str(root/'res/raw/click_curse.wav'),'wb') as f:
+           f.setparams((1,2,22050,0,'NONE','not compressed')); f.writeframes(b''.join(struct.pack('<h',int(10500*math.sin(math.pi*i/13230)**1.5*(.65*math.sin(2*math.pi*(220*i/22050-95*(i/22050)**2))+.35*math.sin(2*math.pi*(329*i/22050-130*(i/22050)**2))))) for i in range(13230)))
+          PYCODE
+      - name: Restore earlier Android client
+        if: inputs.mode == 'rollback-044'
+        run: |
+          set -euo pipefail
+          grep -Fq "versionCode 23; versionName '0.4.5'" android/app/build.gradle
+          for tag in v0.4.4 v0.4.3 v0.4.2; do
+            if git rev-parse --verify --quiet "refs/tags/$tag" >/dev/null; then break; fi
+          done
+          git restore --source="$tag" --staged --worktree -- android
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p=Path('android/app/build.gradle');s=p.read_text()
+          s,n=re.subn(r"versionCode \d+; versionName '[^']+'", "versionCode 24; versionName '0.4.6'",s)
+          assert n==1
+          p.write_text(s)
+          PY
+      - name: Verify game, profiles, cards, investigation, and UI syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test server/*.test.mjs
+          node --check server/worker.mjs
+          node --check server/profile.mjs
+          node --check server/cards.mjs
+          node --check server/investigation.mjs
+          python3 - <<'PY'
+          from pathlib import Path
+          import re,xml.etree.ElementTree as ET
+          s=Path('android/app/src/main/assets/index.html').read_text()
+          Path('/tmp/bunseek-ui.js').write_text(re.search(r'<script>(.*?)</script>',s,re.S)[1])
+          ET.parse('android/app/src/main/AndroidManifest.xml')
+          PY
+          node --check /tmp/bunseek-ui.js
+          git diff --check
+          git add android/app/build.gradle android/app/src/main server/game.mjs server/worker.mjs server/profile.mjs server/profile.test.mjs server/cards.mjs server/cards.test.mjs server/results.test.mjs server/investigation.mjs server/investigation.test.mjs server/practice-cards.test.mjs server/game.test.mjs server/lobby.test.mjs server/locations.test.mjs server/curse-notice.test.mjs
+          git diff --cached --check
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Compile Android before deploying
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          gradle -p android --no-daemon :app:assembleDebug
+          git diff --cached --check
+      - name: Deploy compatible Cloudflare Worker
+        if: inputs.mode == 'install'
+        working-directory: server
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          npm install --no-package-lock
+          npx wrangler deploy
+      - name: Verify live profile endpoint with propagation retries
+        if: inputs.mode == 'install'
+        timeout-minutes: 8
+        env:
+          SERVER: ${{ vars.CITYHUNT_SERVER }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {setTimeout as delay} from 'node:timers/promises';
+          const base=process.env.SERVER;
+          assert.match(base,/^https:\/\/[A-Za-z0-9.-]+$/);
+          const headers={'Cache-Control':'no-cache, no-store, max-age=0','Pragma':'no-cache'};
+          async function check(attempt){
+            const suffix='?verify='+Date.now()+'-'+attempt;
+            const service=await fetch(base+'/'+suffix,{headers,cache:'no-store',signal:AbortSignal.timeout(8000)});
+            assert.equal(service.status,200,'Worker HTTP status');
+            const info=await service.json();
+            assert.equal(info.version,'0.4.5','Worker version not propagated yet');
+            const denied=await fetch(base+'/profile'+suffix,{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({op:'get',key:'invalid'}),signal:AbortSignal.timeout(8000)});
+            assert.equal(denied.status,400,'Invalid credential must be rejected');
+            assert.match((await denied.json()).error,/odzyskiwania/);
+          }
+          let last;
+          for(let attempt=1;attempt<=24;attempt++){
+            try{
+              await check(attempt);
+              last=null;
+              console.log('Live Worker and profile endpoint verified on attempt '+attempt+'.');
+              break;
+            }catch(e){
+              last=e;
+              console.log('Attempt '+attempt+'/24: '+e.message);
+              if(attempt<24)await delay(10000);
+            }
+          }
+          if(last)throw new Error('Worker verification failed after propagation retries: '+last.message);
+          JS
+      - name: Commit and launch signed APK release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if ! git diff --cached --quiet; then
+            git commit -m 'BunSeek 0.4.5 reference catalog or Android rollback'
+            git push origin HEAD:main
+          fi
+          gh workflow run release.yml --ref main
