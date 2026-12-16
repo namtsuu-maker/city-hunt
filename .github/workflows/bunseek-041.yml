@@ -1,0 +1,271 @@
+name: BunSeek 0.4.1
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Install investigation or restore Android 0.3.14 as 0.4.2 (server stays compatible)
+        type: choice
+        options:
+          - install
+          - rollback-0314
+        default: install
+        required: true
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: cityhunt-release
+  cancel-in-progress: false
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install investigation categories and rewards
+        if: inputs.mode == 'install'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          import json,re
+          root=Path('android/app/src/main'); h=root/'assets/index.html'; j=root/'java/pl/cityhunt/MainActivity.java'; g=Path('android/app/build.gradle'); game=Path('server/game.mjs'); w=Path('server/worker.mjs')
+          def rep(s,a,b):
+           assert s.count(a)==1,'Unexpected source: '+a[:120]+' count '+str(s.count(a));return s.replace(a,b,1)
+          old="versionCode 18; versionName '0.3.14'";new="versionCode 19; versionName '0.4.1'"
+          if new in g.read_text():
+           assert Path('server/investigation.mjs').exists() and 'function investigationDraw' in h.read_text();raise SystemExit(0)
+          gradle=rep(g.read_text(),old,new)
+          # The listed coordinates are fixed game reference points, not building or lake boundaries.
+          points=[dict(id='center',name='Środek obszaru gry',lat=53.45198,lon=17.53169,source='BunSeek: dotychczasowe centrum obszaru gry'),dict(id='townhall',name='Urząd Miejski',lat=53.45666,lon=17.53818,source='https://mapcarta.com/pl/N6013983472'),dict(id='dino',name='Dino · Kochanowskiego 97',lat=53.44879,lon=17.51305,source='https://kaucja24.pl/punkt/16647'),dict(id='biedronka',name='Biedronka · Kościuszki 24',lat=53.457806,lon=17.545057,source='https://biedronka.gazetki-promocyjne.net.pl/sklep/biedronka-sepolno-krajenskie-kosciuszki-24b/2623/'),dict(id='polo',name='POLOmarket · Sienkiewicza 103',lat=53.4434959,lon=17.5280583,source='https://polomarket.gazetki-promocyjne.net.pl/sklep/polomarket-sepolno-krajenskie-henryka-sienkiewicza-103/22308/')]
+          publicpoints=[{k:v for k,v in p.items() if k!='source'} for p in points]
+          module='export const LANDMARKS='+json.dumps(points,ensure_ascii=False,separators=(',',':'))+';\n'+'''export const MATCH_GROUPS={markets:{name:'Trzy markety (Dino, Biedronka, POLOmarket)',ids:['dino','biedronka','polo']}};
+          export const NEW_RADII=[200,300,500,750,1000,1500];
+          export const SCAN_RADII=[50,100];
+          export const THERMO_DISTANCES=[100,200,300,500,750];
+          export const REWARDS={radar:[2,1],direction:[2,1],thermo:[2,1],measure:[3,1],compare:[3,1],match:[3,1],scan:[4,2]};
+          export function landmark(id){const p=LANDMARKS.find(x=>x.id===id);if(!p)throw Error('Nieznany punkt odniesienia.');return {id:p.id,name:p.name,lat:p.lat,lon:p.lon};}
+          export function groupPoints(id){if(!Object.hasOwn(MATCH_GROUPS,id))throw Error('Nieznana grupa dopasowania.');const g=MATCH_GROUPS[id];if(g.ids.length<2)throw Error('Za mało punktów w grupie.');return g.ids.map(landmark);}
+          export function nearest(p,points,distance){const ranks=points.map(x=>({point:x,d:distance(p,x)})).sort((a,b)=>a.d-b.d);if(ranks.length<2||ranks[1].d-ranks[0].d<=2*p.acc)throw Error('GPS zbyt niepewny na granicy dopasowania.');return ranks[0].point;}
+          '''
+          Path('server/investigation.mjs').write_text(module,encoding='utf-8')
+          s=game.read_text();s="import {landmark,groupPoints,nearest,NEW_RADII,SCAN_RADII,THERMO_DISTANCES,REWARDS} from './investigation.mjs';\n"+s
+          s=rep(s,'p.cardsV2=options.cardsV2===true;','p.cardsV2=options.cardsV2===true;p.investigationV1=options.investigationV1===true;')
+          s=rep(s,'p.cardsV2=b.cardsV2===true;','p.cardsV2=b.cardsV2===true;p.investigationV1=b.investigationV1===true;')
+          s=rep(s,'s.settings.cardsV2=b.cardsV2===true&&s.players.every(x=>x.cardsV2===true);','s.settings.cardsV2=b.cardsV2===true&&s.players.every(x=>x.cardsV2===true);s.settings.investigationV1=s.settings.cardsV2&&b.investigationV1===true&&s.players.every(x=>x.investigationV1===true);')
+          s=rep(s,'offer:hiding?s.offer:[],handCount:','offer:hiding?s.offer:[],offerKeep:hiding&&s.offer.length?(s.offerKeep||1):0,offerId:hiding&&s.offer.length?(s.offerId||null):null,waitingForCards:!!s.offer.length,handCount:')
+          s=rep(s,'s.hand=[];s.offer=[];s.deck=s.settings.cardsV2?', 's.hand=[];s.offer=[];s.offerKeep=0;s.offerId=null;s.deck=s.settings.cardsV2?')
+          s=rep(s,"function question(s,p,now,entry,count){if(p.progress)p.progress.questions++;s.history.push({...entry,time:now,by:p.name});if(!s.settings.practice){s.cooldown=now+(4+(s.cardDelay||0))*60000;s.cardDelay=0;s.offer=s.settings.cardsV2?drawExpanded(s,count+(s.cardExtra||0)):s.deck.splice(0,count);s.cardExtra=0;}}",'''function question(s,p,now,entry,count){
+           if(p.progress)p.progress.questions++;
+           const reward=s.settings.investigationV1?REWARDS[entry.type]:null;
+           const draw=reward?.[0]??count,keep=reward?.[1]??1;
+           s.history.push({...entry,time:now,by:p.name,...(reward&&!s.settings.practice?{draw:draw+(s.cardExtra||0),keep}:{})});
+           if(!s.settings.practice){s.cooldown=now+(4+(s.cardDelay||0))*60000;s.cardDelay=0;s.offer=s.settings.cardsV2?drawExpanded(s,draw+(s.cardExtra||0)):s.deck.splice(0,draw);s.offerKeep=Math.min(keep,s.offer.length);s.offerId=id();s.cardExtra=0;}
+          }''')
+          s=rep(s,"s.hand.push(c);s.offer=[];return p;}","s.hand.push(c);s.offerKeep=Math.max(0,(s.offerKeep||1)-1);s.offer=s.offerKeep?s.offer.filter(x=>x.id!==c.id):[];if(!s.offer.length){s.offerKeep=0;s.offerId=null;}return p;}")
+          s=rep(s,"else if(c.effect==='redraw')s.offer=drawExpanded(s,c.value);","else if(c.effect==='redraw'){s.offer=drawExpanded(s,c.value);s.offerKeep=1;s.offerId=id();}")
+          s=rep(s,"['radar','direction','thermoStart'].includes(action)","['radar','direction','thermoStart','measure','compare','match','scan'].includes(action)")
+          s=rep(s,"if((s.cardLocks?.[action]||0)>now)fail('Ta kategoria pytań jest chwilowo zablokowana.');","if((s.cardLocks?.[action==='scan'?'radar':action]||0)>now)fail('Ta kategoria pytań jest chwilowo zablokowana.');")
+          s=rep(s,"if(action==='radar'){if(s.thermo)fail('Najpierw zakończ termometr.');const r=Number(b.radius);if(!RADII.includes(r))fail('Nieprawidłowy promień.');const d=distance(l,z);if(Math.abs(d-r)<=err)fail('GPS zbyt niepewny na granicy radaru.');question(s,p,now,{type:'radar',point:l,radius:r,answer:d<r,uncertainty:err},2);return p;}",'''if(['measure','compare','match','scan'].includes(action)&&!s.settings.investigationV1)fail('Wszyscy gracze muszą dołączyć w wersji 0.4.1+.');
+          if(action==='radar'||action==='scan'){if(s.thermo)fail('Najpierw zakończ termometr.');const r=Number(b.radius),allowed=action==='scan'?SCAN_RADII:s.settings.investigationV1?NEW_RADII:RADII;if(!allowed.includes(r))fail('Nieprawidłowy promień.');const d=distance(l,z);if(Math.abs(d-r)<=err)fail('GPS zbyt niepewny na granicy radaru.');question(s,p,now,{type:action,point:l,radius:r,answer:d<r,uncertainty:err},2);return p;}
+          if(action==='measure'){if(s.thermo)fail('Najpierw zakończ termometr.');const ref=landmark(b.ref),r=distance(l,ref),d=distance(z,ref);if(Math.abs(d-r)<=err)fail('GPS zbyt niepewny na granicy pomiaru.');question(s,p,now,{type:'measure',point:ref,radius:r,answer:d<r,uncertainty:err,label:'Bliżej punktu: '+ref.name},3);return p;}
+          if(action==='compare'){if(s.thermo)fail('Najpierw zakończ termometr.');const a=landmark(b.a),bref=landmark(b.b);if(a.id===bref.id)fail('Wybierz dwa różne punkty.');const delta=distance(z,bref)-distance(z,a),margin=2*z.acc;if(Math.abs(delta)<=margin)fail('GPS zbyt niepewny na granicy porównania.');question(s,p,now,{type:'compare',point:a,end:bref,answer:delta>0,uncertainty:margin,label:'Bliżej '+a.name+' niż '+bref.name},3);return p;}
+          if(action==='match'){if(s.thermo)fail('Najpierw zakończ termometr.');const points=groupPoints(b.group),ref=nearest(l,points,distance),hidden=nearest(z,points,distance);question(s,p,now,{type:'match',point:ref,others:points.filter(x=>x.id!==ref.id),answer:ref.id===hidden.id,uncertainty:2*z.acc,label:'Ten sam najbliższy market co Ty ('+ref.name+')'},3);return p;}''')
+          s=rep(s,"s.thermo={by:p.id,start:l};return p;}","const meters=s.settings.investigationV1?Number(b.meters??200):200;if(!THERMO_DISTANCES.includes(meters))fail('Nieprawidłowy dystans termometru.');s.thermo={by:p.id,start:l,meters};return p;}")
+          s=rep(s,"if(distance(a,l)-a.acc-l.acc<200)fail('Przejdź co najmniej 200 m z uwzględnieniem GPS.');","const meters=s.thermo.meters||200;if(distance(a,l)-a.acc-l.acc<meters)fail('Przejdź co najmniej '+meters+' m z uwzględnieniem GPS.');")
+          s=rep(s,"type:'thermo',point:a,end:l,answer:delta>0,uncertainty:e","type:'thermo',point:a,end:l,meters,answer:delta>0,uncertainty:e")
+          # Fix existing UI map guard: matching and measuring are represented as public reference points only.
+          ws=rep(w.read_text(),"version:'0.3.14'","version:'0.4.1'")
+          ws=rep(ws,'cardsV2:b.cardsV2===true}', 'cardsV2:b.cardsV2===true,investigationV1:b.investigationV1===true}')
+          html=h.read_text()
+          html=rep(html,'cardsV2:true});}', 'cardsV2:true,investigationV1:true});}')
+          html=rep(html,"practice:$('practice').checked,cardsV2:true}","practice:$('practice').checked,cardsV2:true,investigationV1:true}")
+          html=rep(html,'Talia 30 kart włącza się automatycznie, jeśli wszyscy dołączyli w wersji 0.3.13+. W przeciwnym razie używana jest klasyczna talia.','Nowe kategorie pytań i dobór 4 → 2 działają, jeśli wszyscy dołączyli w wersji 0.4.1+. Przy starszych klientach pozostaje poprzedni zestaw zasad.')
+          html=rep(html,'<h2>Pytania</h2><div id="practiceTools"','<h2>Centrum śledztwa</h2><div id="investigationHead" class="inv-summary"></div><div id="practiceTools"')
+          # Preserve legacy controls (including IDs used by existing code) as fallback.
+          html=rep(html,'<div class="row"><select id="rad">','<div id="invLegacy"><div class="row"><select id="rad">')
+          html=rep(html,'<p id="thermoText"></p><button class="primary" onclick="send(\'found\')">','</div><div id="invModern" class="hidden"><div id="invCategories" class="inv-cats"></div><div id="invDetail" class="inv-detail"></div><p class="settingsnote">Punkty są jawne i stałe. Odległość w linii prostej od zapisanej strefy, nie od bieżącego GPS chowającego. Odpowiedź niepewna nie zużywa pytania.</p><div id="invRecent"></div></div><p id="thermoText"></p><button class="primary" onclick="send(\'found\')">')
+          html=rep(html,"txt('thermoText',S.thermo?'Termometr aktywny: przejdź 200 m od startu.':'');","txt('thermoText',S.thermo?'Termometr aktywny: oddal się o '+(S.thermo.meters||200)+' m od startu.':'');")
+          html=rep(html,"key=[snap.code,S.round,...offer.map(x=>x.id)].join('|')","key=[snap.code,S.round,...(S.offerId?[S.offerId]:offer.map(x=>x.id))].join('|')")
+          html=rep(html,"[hand,offer,discard,cardPageVisible(),[...cardSeen],S.phase]","[hand,offer,S.offerKeep,discard,cardPageVisible(),[...cardSeen],S.phase]")
+          html=rep(html,"'Wybierz kartę do odrzucenia z ręki, następnie zachowaj jedną nową.':'Odkryj karty i zachowaj jedną.'","'Wybierz kartę do odrzucenia z ręki. Do zachowania: '+(S.offerKeep||1)+'.':'Odkryj karty. Do zachowania: '+(S.offerKeep||1)+'.'")
+          # Reset selected discard after successful pick via the existing missing-id check; keep revealed state on remaining offers.
+          html=rep(html,"list('history',(S.history||[]).slice().reverse().map(q=>q.by+' · '+(q.type==='radar'?`Radar ${q.radius} m: ${q.answer?'TAK':'NIE'}`:q.type==='direction'?`\x24{{north:'Północ',south:'Południe',east:'Wschód',west:'Zachód'}[q.dir]}: ${q.answer?'TAK':'NIE'}`:`Termometr: ${q.answer?'CIEPLEJ':'ZIMNIEJ'}`)));","list('history',(S.history||[]).slice().reverse().map(q=>q.by+' · '+investigationHistory(q)));")
+          html=rep(html,"if(q.type==='radar'){\n  const d=distance(p,q.point);","if(['radar','scan','measure'].includes(q.type)){\n  const d=distance(p,q.point);")
+          html=rep(html," if(q.type==='thermo'){\n  const delta=distance(p,q.point)-distance(p,q.end);",''' if(q.type==='match'){
+            const delta=Math.min(...q.others.map(x=>distance(p,x)))-distance(p,q.point);
+            return q.answer?delta<-(err+2*b):delta>err+2*b;
+           }
+           if(q.type==='compare'){
+            const delta=distance(p,q.end)-distance(p,q.point);
+            return q.answer?delta<-(err+2*b):delta>err+2*b;
+           }
+           if(q.type==='thermo'){
+            const delta=distance(p,q.point)-distance(p,q.end);''')
+          html=rep(html,'syncNav();cardStatus(serverNow);cardEnter();','syncNav();cardStatus(serverNow);investigationDraw(serverNow);cardEnter();')
+          html=rep(html,"else{bunMask(null);}if(S.zone)circle", "else{bunMask(null);}if(S.settings?.investigationV1){const refs=new Map();for(const q of S.history||[]){if(['measure','compare','match'].includes(q.type)){for(const p of [q.point,...(q.type==='compare'?[q.end]:q.type==='match'?q.others||[]:[])])if(p?.id)refs.set(p.id,p);}}for(const p of refs.values()){const q=pt(p);el('circle',{cx:q.x,cy:q.y,r:5,fill:'#b27a2d',stroke:'white','stroke-width':1.5});const label=el('text',{x:q.x+8,y:q.y-7,fill:'#392919',stroke:'#fffaf3','stroke-width':3,'paint-order':'stroke', 'font-size':11,'font-weight':700});label.textContent=p.name;}}if(S.zone)circle")
+          html=rep(html,"txt('appVersion','0.3.14')","txt('appVersion','0.4.1')")
+          html=rep(html,'Rollback kodu do 0.3.13 · GitHub','Rollback kodu do 0.3.14 · GitHub')
+          # Render selectors only when category changes; periodic sync never resets selection.
+          css='''
+          .inv-summary{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}.inv-summary>div{background:var(--soft);border:1px solid var(--line);border-radius:16px;padding:12px;min-width:0}.inv-summary strong{display:block;color:var(--ink);font-size:clamp(20px,5.5vw,32px);font-variant-numeric:tabular-nums}.inv-cats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:14px 0}.inv-cat{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:4px;padding:12px;border-radius:17px;background:color-mix(in srgb,var(--inv-color) 20%,var(--surface));min-height:115px;position:relative;overflow:hidden}.inv-cat[aria-pressed=true]{border:2px solid var(--ink);padding:11px}.inv-cat svg{width:26px;height:26px;stroke:var(--ink);fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}.inv-cat strong{font-size:15px;line-height:1.2}.inv-cat small{font-size:11px;color:var(--ink)}.inv-cat:disabled{opacity:.6}.inv-detail{background:var(--soft);border:1px solid var(--line);border-radius:18px;padding:14px;margin:10px 0}.inv-detail h3{margin:0 0 8px}.inv-detail select{display:block;width:100%;margin:7px 0 12px}.inv-detail button{width:100%;margin-top:7px}.inv-detail .inv-hint{margin:6px 0;font-size:12px;color:var(--muted)}.inv-result{display:flex;justify-content:space-between;align-items:center;gap:10px;border-bottom:1px solid var(--line);padding:9px 0;font-size:13px}.inv-result:last-child{border:0}.inv-result span{min-width:0;overflow-wrap:anywhere}.inv-result strong{flex:none}.inv-lock{font-size:12px;color:var(--muted);margin:7px 0}.inv-rewards{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:13px;color:var(--ink)}.inv-rewards b{padding:3px 8px;border:1px solid var(--line);border-radius:7px;background:var(--surface)}
+          '''
+          html=rep(html,'</style></head><body>',css+'</style></head><body>')
+          js='const invPoints='+json.dumps(publicpoints,ensure_ascii=False,separators=(',',':'))+';\n'+'''const invCats=[
+           {id:'radar',name:'Radar',color:'#82afd6',cost:[2,1],desc:'Odległość i kierunek',svg:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12 20 4M12 12h.01"/>'},
+           {id:'thermo',name:'Termometr',color:'#df9b87',cost:[2,1],desc:'Bliżej czy dalej?',svg:'<path d="M9 14V5a3 3 0 0 1 6 0v9a5 5 0 1 1-6 0Z M12 9v9"/>'},
+           {id:'match',name:'Dopasowanie',color:'#b8a2db',cost:[3,1],desc:'Najbliższy market',svg:'<path d="M4 20V4h7v16M15 20V8h5v12M2 20h20M6 8h3m-3 4h3m8 0h1"/>'},
+           {id:'measure',name:'Pomiary',color:'#84b69a',cost:[3,1],desc:'Porównanie odległości',svg:'<path d="M3 16 16 3l5 5L8 21Z M7 12l3 3m1-7 3 3m1-7 3 3"/>'},
+           {id:'photo',name:'Fotografie',color:'#db9dbb',cost:[1,1],desc:'W kolejnej aktualizacji',svg:'<rect x="3" y="6" width="18" height="15" rx="3"/><circle cx="12" cy="13" r="4"/><path d="M8 6l2-3h4l2 3"/>'},
+           {id:'scan',name:'Skan lokalny',color:'#dfbb72',cost:[4,2],desc:'Radar 50 / 100 m',svg:'<path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"/><circle cx="12" cy="12" r="4"/>'}
+          ];
+          let invSelected='radar',invBuilt=false,invDetailKey='',invRecentKey='';
+          function investigationHistory(q){const a=q.answer?'TAK':'NIE';if(q.type==='radar'||q.type==='scan')return (q.type==='scan'?'Skan':'Radar')+' '+q.radius+' m: '+a;if(q.type==='direction')return ({north:'Północ',south:'Południe',east:'Wschód',west:'Zachód'}[q.dir]||'Kierunek')+': '+a;if(q.type==='thermo')return 'Termometr '+(q.meters||200)+' m: '+(q.answer?'CIEPLEJ':'ZIMNIEJ');return (q.label||'Pytanie')+': '+a;}
+          function invSelect(label,options){const row=make('label',label),sel=make('select','');sel.setAttribute('aria-label',label);for(const x of options){let e=make('option',x.name);e.value=x.id;sel.append(e);}row.append(sel);$('invDetail').append(row);return sel;}
+          function invAction(label,action,getArgs=()=>({})){const b=button(label,()=>{if(snap.actionBusy)return;send(action,getArgs());});b.className='primary inv-send';b.dataset.action=action;$('invDetail').append(b);return b;}
+          function invNum(a){return a.map(n=>({id:String(n),name:n+' m'}));}
+          function invBuildDetail(){const c=invCats.find(x=>x.id===invSelected);const d=$('invDetail');d.replaceChildren(make('h3',c.name));const cost=make('div','','inv-rewards');cost.append(make('b',String(c.cost[0])),make('span','dobierz →'),make('b',String(c.cost[1])),make('span','zachowaj'));d.append(cost,make('p',S.settings?.practice?'Tryb próbny: bez nagród i cooldownu.':'Nagroda chowającego za odpowiedź.','inv-hint'));
+           if(c.id==='radar'){const r=invSelect('Promień radaru',invNum([200,300,500,750,1000,1500]));r.value='500';invAction('Czy jesteś w tym promieniu?','radar',()=>({radius:+r.value}));const dir=invSelect('Kierunek',[{id:'north',name:'Północ'},{id:'south',name:'Południe'},{id:'east',name:'Wschód'},{id:'west',name:'Zachód'}]);invAction('Zapytaj o kierunek','direction',()=>({dir:dir.value}));}
+           if(c.id==='thermo'){if(S.thermo){d.append(make('p','Oddal się od punktu startu o '+(S.thermo.meters||200)+' m (w linii prostej, z marginesem GPS). Idź wyłącznie bezpieczną trasą.'));invAction('Zakończ pomiar','thermoEnd');invAction('Anuluj termometr','thermoCancel');}else{const r=invSelect('Dystans',invNum([100,200,300,500,750]));r.value='200';invAction('Rozpocznij termometr','thermoStart',()=>({meters:+r.value}));}}
+           if(c.id==='match'){d.append(make('p','Czy najbliższy Tobie z trzech wskazanych marketów jest tym samym, który znajduje się najbliżej mnie?'),make('p','Dino, Biedronka i POLOmarket. To ustalona grupa, nie wszystkie sklepy miasta.','inv-hint'));invAction('Porównaj najbliższy market','match',()=>({group:'markets'}));}
+           if(c.id==='measure'){const a=invSelect('Punkt odniesienia',invPoints);invAction('Czy jesteś bliżej tego punktu niż ja?','measure',()=>({ref:a.value}));d.append(make('h3','Porównanie dwóch punktów'));const x=invSelect('Punkt A',invPoints),y=invSelect('Punkt B',invPoints);y.value='townhall';invAction('Czy jesteś bliżej A niż B?','compare',()=>({a:x.value,b:y.value}));}
+           if(c.id==='scan'){const r=invSelect('Promień lokalny',invNum([50,100]));d.append(make('p','Dokładne pytanie: chowający zachowa dwie karty.','inv-hint'));invAction('Wykonaj skan lokalny','scan',()=>({radius:+r.value}));}
+           d.append(make('p','','inv-lock'));}
+          function investigationDraw(now){const modern=!!S.settings?.investigationV1;show('invModern',modern);show('invLegacy',!modern);const summary=$('investigationHead');if(S.phase!=='search'||S.role!=='seeker')return;
+           if(!summary.children.length){for(const [id,label] of [['invTime','Pozostały czas'],['invCount','Pytania w rundzie']]){let e=make('div','');e.append(make('small',label));let v=make('strong','');v.id=id;e.append(v);summary.append(e);}}
+           txt('invTime',time((S.searchEnd-now)/1000));txt('invCount',String((S.history||[]).length));if(!modern)return;
+           if(!invBuilt){invBuilt=true;for(const c of invCats){const b=button('',()=>{invSelected=c.id;invDetailKey='';investigationDraw(S.now||Date.now());});b.className='inv-cat';b.dataset.cat=c.id;b.style.setProperty('--inv-color',c.color);b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+c.svg+'</svg>';b.append(make('strong',c.name),make('small',c.desc),make('small',c.cost.join(' → ')+' kart'));b.disabled=c.id==='photo';$('invCategories').append(b);}}
+           for(const b of $('invCategories').children)b.setAttribute('aria-pressed',String(b.dataset.cat===invSelected));const key=[invSelected,!!S.settings.practice,S.thermo?.by||'',S.thermo?.meters||0].join('|');if(invDetailKey!==key){invDetailKey=key;invBuildDetail();}
+           const common=snap.actionBusy?'Wysyłanie polecenia…':S.waitingForCards?'Chowający wybiera karty.':now<S.curseUntil?'Cisza radiowa.':now<S.cooldown?'Przerwa między pytaniami.':S.cardChallenge?.until>now?'Najpierw rozwiąż wyzwanie.':'';
+           if(!S.settings.practice)txt('cooldown',common||'Pytania dostępne');let reason=common;for(const b of $('invDetail').querySelectorAll('.inv-send')){const a=b.dataset.action,kind=a==='scan'?'radar':a;const blocked=common||((S.cardEffects||[]).some(e=>e.kind===kind&&e.until>now)?'Kategoria zablokowana przez klątwę.':'')||(S.thermo&&!['thermoEnd','thermoCancel'].includes(a)?'Najpierw zakończ termometr.':'')||(['thermoEnd','thermoCancel'].includes(a)&&S.thermo?.by!==S.me?'Termometr rozpoczął inny gracz.':'');b.disabled=a==='thermoCancel'?!!snap.actionBusy||S.thermo?.by!==S.me:!!blocked;if(blocked&&!reason)reason=blocked;}
+           $('invDetail').querySelector('.inv-lock').textContent=reason||'Gotowe do zadania pytania.';
+           const recent=(S.history||[]).slice(-3).reverse(),rk=JSON.stringify(recent);if(rk!==invRecentKey){invRecentKey=rk;const el=$('invRecent');el.replaceChildren(make('h3','Ostatnie odpowiedzi'));if(!recent.length)el.append(make('p','Brak pytań w tej rundzie.'));for(const q of recent){const r=make('div','','inv-result');r.append(make('span',investigationHistory(q).split(': ').slice(0,-1).join(': ')||'Pytanie'),make('strong',q.type==='thermo'?(q.answer?'CIEPLEJ':'ZIMNIEJ'):(q.answer?'TAK':'NIE'),q.answer?'green':'red'));el.append(r);}}
+          }
+          '''
+          html=rep(html,'function update(raw){',js+'\nfunction update(raw){')
+          java=j.read_text();java=rep(java,'BunSeek 0.3.14 Finale z opcją rollback-0313. Powstanie wydanie 0.3.15 z kodem Android 0.3.13','BunSeek 0.4.1 z opcją rollback-0314. Powstanie wydanie 0.4.2 z kodem Android 0.3.14');java=rep(java,'bunseek-finale-0314.yml','bunseek-041.yml')
+          for p,t in [(g,gradle),(game,s),(w,ws),(h,html),(j,java)]:p.write_text('\n'.join(l.rstrip(' \t') for l in t.split('\n')),encoding='utf-8')
+
+          Path('server/investigation.test.mjs').write_text("import {test} from 'node:test';\nimport assert from 'node:assert/strict';\nimport {newRoom,apply,publicView,CENTER,tick,distance} from './game.mjs';\nimport {landmark,groupPoints,nearest,REWARDS} from './investigation.mjs';\nconst t=1_000_000;\nfunction ready({practice=false,modern=true,h=CENTER,l={lat:CENTER.lat+.009,lon:CENTER.lon}}={}){\n const s=newRoom('A',t,{capacity:2,cardsV2:true,investigationV1:modern}),a=s.players[0],b=apply(s,null,'join',{name:'B',cardsV2:true,investigationV1:modern},t);\n apply(s,a.token,'start',{hide:1,limit:10,cardsV2:true,investigationV1:true,practice},t);apply(s,a.token,'sync',{loc:{...h,acc:3,age:0}},t);apply(s,a.token,'zone',{},t);tick(s,t+60000);const now=t+60000;apply(s,b.token,'sync',{loc:{...l,acc:3,age:0}},now);return {s,a,b,now};\n}\ntest('expanded investigation requires compatible players; legacy still gets old radar and thermo',()=>{let {s,a,b,now}=ready({modern:false});assert.equal(s.settings.investigationV1,false);assert.throws(()=>apply(s,b.token,'scan',{radius:50},now));apply(s,b.token,'radar',{radius:100},now);assert.equal(s.offer.length,2);assert.equal(publicView(s,a,now).offerKeep,1);});\ntest('standard radar and direction give two cards, keep one; invalid range is rejected',()=>{let {s,a,b,now}=ready();assert.throws(()=>apply(s,b.token,'radar',{radius:50},now));apply(s,b.token,'radar',{radius:500},now);assert.equal(s.offer.length,2);assert.equal(s.offerKeep,1);assert.equal(s.history[0].draw,2);assert.equal(publicView(s,b,now).offerKeep,0);assert.equal(publicView(s,b,now).waitingForCards,true);apply(s,a.token,'choose',{id:s.offer[0].id},now);assert.equal(s.offer.length,0);});\ntest('local scan draws four and permits exactly two choices, including hand limit and stable offer identity',()=>{let {s,a,b,now}=ready();s.hand=s.deck.splice(0,4);apply(s,b.token,'scan',{radius:100},now);assert.equal(s.offer.length,4);assert.equal(s.offerKeep,2);const offerId=s.offerId;const first=s.offer[0].id;apply(s,a.token,'choose',{id:first},now);assert.equal(s.hand.length,5);assert.equal(s.offer.length,3);assert.equal(s.offerKeep,1);assert.equal(s.offerId,offerId);assert.throws(()=>apply(s,a.token,'choose',{id:first},now));assert.throws(()=>apply(s,a.token,'choose',{id:s.offer[0].id},now));assert.throws(()=>apply(s,b.token,'choose',{id:s.offer[0].id,discard:s.hand[0].id},now));apply(s,a.token,'choose',{id:s.offer[0].id,discard:s.hand[0].id},now);assert.equal(s.hand.length,5);assert.equal(s.offer.length,0);assert.equal(s.offerKeep,0);});\ntest('measure and compare use fixed points; uncertainty and invalid identifiers reject without reward',()=>{let {s,b,now}=ready({l:{lat:CENTER.lat+.009,lon:CENTER.lon}});assert.throws(()=>apply(s,b.token,'measure',{ref:'fake'},now));apply(s,b.token,'measure',{ref:'center'},now);assert.equal(s.history[0].answer,true);assert.equal(s.history[0].type,'measure');assert.equal(s.offer.length,3);assert.equal(s.offerKeep,1);assert.equal(s.history[0].point.id,'center');assert.ok(s.history[0].radius>900);let q=ready();assert.throws(()=>apply(q.s,q.b.token,'compare',{a:'center',b:'center'},q.now));apply(q.s,q.b.token,'compare',{a:'center',b:'townhall'},q.now);assert.equal(q.s.history[0].answer,true);assert.equal(q.s.offer.length,3);q=ready({l:{lat:CENTER.lat+.00001,lon:CENTER.lon}});assert.throws(()=>apply(q.s,q.b.token,'measure',{ref:'center'},q.now));assert.equal(q.s.history.length,0);assert.equal(q.s.offer.length,0);});\ntest('matching reveals seeker reference only; disjoint and same nearest results',()=>{const p=landmark('polo'),d=landmark('dino');let q=ready({h:p,l:d});apply(q.s,q.b.token,'match',{group:'markets'},q.now);const h=q.s.history[0];assert.equal(h.answer,false);assert.equal(h.point.id,'dino');assert.equal(h.others.length,2);assert.equal(q.s.offer.length,3);assert.equal(h.hidden,undefined);assert.equal(h.nearest,undefined);q=ready({h:p,l:{lat:p.lat+.0002,lon:p.lon}});apply(q.s,q.b.token,'match',{group:'markets'},q.now);assert.equal(q.s.history[0].answer,true);assert.throws(()=>nearest({lat:0,lon:0,acc:3},[{lat:1,lon:1},{lat:1,lon:1}],distance));});\ntest('variable thermometer requires requested movement and gives two cards',()=>{let {s,b,now}=ready();apply(s,b.token,'thermoStart',{meters:300},now);assert.equal(s.thermo.meters,300);apply(s,b.token,'sync',{loc:{lat:CENTER.lat+.007,lon:CENTER.lon,acc:3,age:0}},now+1000);assert.throws(()=>apply(s,b.token,'thermoEnd',{},now+1000));apply(s,b.token,'sync',{loc:{lat:CENTER.lat+.005,lon:CENTER.lon,acc:3,age:0}},now+2000);apply(s,b.token,'thermoEnd',{},now+2000);assert.equal(s.history[0].meters,300);assert.equal(s.history[0].answer,true);assert.equal(s.offer.length,2);assert.equal(s.offerKeep,1);});\ntest('practice remains reward-free; existing radar curse also blocks scan',()=>{let q=ready({practice:true});apply(q.s,q.b.token,'scan',{radius:100},q.now);assert.equal(q.s.offer.length,0);assert.equal(q.s.cooldown,0);assert.equal(q.s.history[0].draw,undefined);q=ready();q.s.cardLocks={radar:q.now+60000};assert.throws(()=>apply(q.s,q.b.token,'scan',{radius:100},q.now));assert.equal(q.s.offer.length,0);});\n",encoding='utf-8')
+          PYCODE
+      - name: Restore Android 0.3.14 without deleting server profiles
+        if: inputs.mode == 'rollback-0314'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -Fq "versionCode 20; versionName '0.4.2'" android/app/build.gradle; then
+            echo 'Rollback already applied.'
+          else
+            grep -Fq "versionCode 19; versionName '0.4.1'" android/app/build.gradle
+            test "$(git rev-parse 'v0.3.14^{commit}')" = 358eea654ab632c838fc75912436784601e1caa4
+            git restore --source=v0.3.14 --staged --worktree -- android
+            python3 - <<'PY'
+          from pathlib import Path
+          p=Path('android/app/build.gradle'); s=p.read_text()
+          old="versionCode 18; versionName '0.3.14'"
+          assert s.count(old)==1
+          p.write_text(s.replace(old,"versionCode 20; versionName '0.4.2'"))
+          PY
+          fi
+      - name: Verify game, profiles, cards, investigation, and UI syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test server/*.test.mjs
+          node --check server/worker.mjs
+          node --check server/profile.mjs
+          node --check server/cards.mjs
+          node --check server/investigation.mjs
+          python3 - <<'PY'
+          from pathlib import Path
+          import re,xml.etree.ElementTree as ET
+          s=Path('android/app/src/main/assets/index.html').read_text()
+          Path('/tmp/bunseek-ui.js').write_text(re.search(r'<script>(.*?)</script>',s,re.S)[1])
+          ET.parse('android/app/src/main/AndroidManifest.xml')
+          PY
+          node --check /tmp/bunseek-ui.js
+          git diff --check
+          git add android/app/build.gradle android/app/src/main server/game.mjs server/worker.mjs server/profile.mjs server/profile.test.mjs server/cards.mjs server/cards.test.mjs server/results.test.mjs server/investigation.mjs server/investigation.test.mjs
+          git diff --cached --check
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Compile Android before deploying
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          gradle -p android --no-daemon :app:assembleDebug
+          git diff --cached --check
+      - name: Deploy compatible Cloudflare Worker
+        if: inputs.mode == 'install'
+        working-directory: server
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          npm install --no-package-lock
+          npx wrangler deploy
+      - name: Verify live profile endpoint with propagation retries
+        if: inputs.mode == 'install'
+        timeout-minutes: 8
+        env:
+          SERVER: ${{ vars.CITYHUNT_SERVER }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {setTimeout as delay} from 'node:timers/promises';
+          const base=process.env.SERVER;
+          assert.match(base,/^https:\/\/[A-Za-z0-9.-]+$/);
+          const headers={'Cache-Control':'no-cache, no-store, max-age=0','Pragma':'no-cache'};
+          async function check(attempt){
+            const suffix='?verify='+Date.now()+'-'+attempt;
+            const service=await fetch(base+'/'+suffix,{headers,cache:'no-store',signal:AbortSignal.timeout(8000)});
+            assert.equal(service.status,200,'Worker HTTP status');
+            const info=await service.json();
+            assert.equal(info.version,'0.4.1','Worker version not propagated yet');
+            const denied=await fetch(base+'/profile'+suffix,{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({op:'get',key:'invalid'}),signal:AbortSignal.timeout(8000)});
+            assert.equal(denied.status,400,'Invalid credential must be rejected');
+            assert.match((await denied.json()).error,/odzyskiwania/);
+          }
+          let last;
+          for(let attempt=1;attempt<=24;attempt++){
+            try{
+              await check(attempt);
+              last=null;
+              console.log('Live Worker and profile endpoint verified on attempt '+attempt+'.');
+              break;
+            }catch(e){
+              last=e;
+              console.log('Attempt '+attempt+'/24: '+e.message);
+              if(attempt<24)await delay(10000);
+            }
+          }
+          if(last)throw new Error('Worker verification failed after propagation retries: '+last.message);
+          JS
+      - name: Commit and launch signed APK release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if ! git diff --cached --quiet; then
+            git commit -m 'BunSeek 0.4.1 investigation or Android rollback'
+            git push origin HEAD:main
+          fi
+          gh workflow run release.yml --ref main
