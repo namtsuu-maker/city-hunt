@@ -1,0 +1,174 @@
+name: BunSeek 0.4.6
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Install curse notification fix or restore Android 0.4.5 as 0.4.7
+        type: choice
+        options:
+          - install
+          - rollback-045
+        default: install
+        required: true
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: cityhunt-release
+  cancel-in-progress: false
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fix successive curse notifications
+        if: inputs.mode == 'install'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          root=Path('android/app/src/main'); g=Path('android/app/build.gradle'); h=root/'assets/index.html'; j=root/'java/pl/cityhunt/MainActivity.java'; game=Path('server/game.mjs'); w=Path('server/worker.mjs'); t=Path('server/curse-notice.test.mjs')
+          def rep(s,a,b):
+           assert s.count(a)==1,(a[:120],s.count(a));return s.replace(a,b,1)
+          old="versionCode 23; versionName '0.4.5'";new="versionCode 24; versionName '0.4.6'"
+          if new in g.read_text():
+           assert 'curseActiveId' in h.read_text() and 'curseSerial' in game.read_text();raise SystemExit(0)
+          gradle=rep(g.read_text(),old,new)
+          s=game.read_text();s=rep(s,' const event={id:id(),at:now,round:s.round+1,',' s.curseSerial=(s.curseSerial||0)+1;\n const event={id:id(),serial:s.curseSerial,cardId:c.id,at:now,round:s.round+1,');s=rep(s,'function resetRound(s,now){s.curseNotices=[];','function resetRound(s,now){s.curseNotices=[];s.curseSerial=0;')
+          u=h.read_text();u=rep(u,"let curseSeen=new Set(),curseRoom='',curseTimer=0,curseQueue=[];","let curseSeen=new Set(),curseRoom='',curseTimer=0,curseQueue=[],curseActiveId=null;")
+          a=u.index('function curseClose(){');b=u.index('\n',u.index('function curseSync(){',a));assert 'function curseShow' in u[a:b]
+          u=u[:a]+'''function curseReset(){clearTimeout(curseTimer);curseTimer=0;curseActiveId=null;curseQueue=[];const el=$('curseOverlay');el.hidden=true;el.classList.remove('curse-motion');el.replaceChildren();}
+          function curseClose(expected=curseActiveId){if(expected!==curseActiveId)return;clearTimeout(curseTimer);curseTimer=0;curseActiveId=null;const el=$('curseOverlay');el.hidden=true;el.classList.remove('curse-motion');el.replaceChildren();if(curseQueue.length&&S.phase==='search'&&S.role==='seeker')curseShow(curseQueue.shift());}
+          function curseKey(e){return String(e.serial??'old')+'|'+String(e.id)+'|'+String(e.cardId??'')+'|'+String(e.at??'')+'|'+String(e.name);}
+          function curseShow(e){const el=$('curseOverlay'),key=curseKey(e);clearTimeout(curseTimer);curseActiveId=key;el.hidden=true;el.classList.remove('curse-motion');const sheet=make('div','','curse-sheet'),art=make('div','','curse-art');art.id='curseArt';art.setAttribute('aria-hidden','true');art.innerHTML=evilArt(e.avatar);const by=make('p',String(e.by||'Chowający')+' rzuca klątwę!'),name=make('h2',String(e.name||'Klątwa')),desc=make('p',String(e.description||''));by.id='curseBy';name.id='curseName';desc.id='curseDescription';sheet.append(make('div','RZUCONO KLĄTWĘ!','curse-overline'),art,by,name,desc,button('Rozumiem',()=>curseClose(key)));el.replaceChildren(sheet);el.dataset.eventId=key;el.hidden=false;void sheet.offsetWidth;if(bunEnabled('events'))el.classList.add('curse-motion');if(prefs.sound!=='none'&&prefs.volume>0){try{Native.playClick('curse',prefs.volume);}catch(err){}}curseTimer=setTimeout(()=>curseClose(key),4500);}
+          function curseSync(){const room=snap.code+':'+S.round+':'+S.me;if(room!==curseRoom){curseReset();curseSeen.clear();curseRoom=room;}if(!snap.code||S.phase!=='search'||S.role!=='seeker'){curseReset();return;}for(const e of S.curseNotices||[]){if(!e.id)continue;const key=curseKey(e);if(curseSeen.has(key))continue;curseSeen.add(key);curseQueue.push({...e});}if(curseActiveId===null&&curseQueue.length)curseShow(curseQueue.shift());}'''+u[b:]
+          u=rep(u,"txt('appVersion','0.4.5')","txt('appVersion','0.4.6')")
+          # Preserve rollback functionality from 0.4.5 but point to new workflow.
+          java=rep(j.read_text(),'BunSeek 0.4.5 z opcją rollback-044. Powstanie wydanie 0.4.6 z wcześniejszym kodem Android dla wszystkich graczy.','BunSeek 0.4.6 z opcją rollback-045. Powstanie wydanie 0.4.7 z kodem Android 0.4.5 dla wszystkich graczy.')
+          java=rep(java,'bunseek-045.yml','bunseek-046.yml');worker=rep(w.read_text(),"version:'0.4.5'","version:'0.4.6'")
+          tests=t.read_text()+'''\ntest('successive curses retain distinct identity, name, description and order for each seeker',()=>{const {s,a,b,c,now}=ready();let n=now;for(const [i,key] of ['quiet3','radar3','dir3','quiet3'].entries()){const card={...CATALOG.find(x=>x.key===key),id:'unique-'+i};s.hand=[card];apply(s,a.token,'play',{id:card.id},n);const events=publicView(s,b,n).curseNotices;assert.deepEqual(events,publicView(s,c,n).curseNotices);const e=events.at(-1);assert.equal(e.serial,i+1);assert.equal(e.cardId,card.id);assert.equal(e.name,card.name);assert.equal(e.description,card.description);assert.equal(new Set(s.curseNotices.map(x=>x.id)).size,i+1);n+=card.value*60000+1;}assert.deepEqual(s.curseNotices.map(e=>e.serial),[1,2,3,4]);});
+          '''
+          for p,content in [(g,gradle),(h,u),(j,java),(game,s),(w,worker),(t,tests)]:p.write_text('\n'.join(x.rstrip() for x in content.splitlines())+'\n',encoding='utf-8')
+          PYCODE
+      - name: Restore Android 0.4.5 without deleting profiles
+        if: inputs.mode == 'rollback-045'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -Fq "versionCode 25; versionName '0.4.7'" android/app/build.gradle; then
+            echo 'Rollback already applied.'
+          else
+            grep -Fq "versionCode 24; versionName '0.4.6'" android/app/build.gradle
+            git show v0.4.5:android/app/build.gradle | grep -F "versionCode 23; versionName '0.4.5'"
+            git restore --source=v0.4.5 --staged --worktree -- android
+            python3 - <<'PY'
+          from pathlib import Path
+          p=Path('android/app/build.gradle'); s=p.read_text()
+          old="versionCode 23; versionName '0.4.5'"
+          assert s.count(old)==1
+          p.write_text(s.replace(old,"versionCode 25; versionName '0.4.7'"))
+          PY
+          fi
+      - name: Verify game, profiles, cards, investigation, and UI syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test server/*.test.mjs
+          node --check server/worker.mjs
+          node --check server/profile.mjs
+          node --check server/cards.mjs
+          node --check server/investigation.mjs
+          python3 - <<'PY'
+          from pathlib import Path
+          import re,xml.etree.ElementTree as ET
+          s=Path('android/app/src/main/assets/index.html').read_text()
+          Path('/tmp/bunseek-ui.js').write_text(re.search(r'<script>(.*?)</script>',s,re.S)[1])
+          ET.parse('android/app/src/main/AndroidManifest.xml')
+          PY
+          node --check /tmp/bunseek-ui.js
+          git diff --check
+          git add android/app/build.gradle android/app/src/main server/game.mjs server/worker.mjs server/profile.mjs server/profile.test.mjs server/cards.mjs server/cards.test.mjs server/results.test.mjs server/investigation.mjs server/investigation.test.mjs server/practice-cards.test.mjs server/game.test.mjs server/lobby.test.mjs server/locations.test.mjs server/curse-notice.test.mjs
+          git diff --cached --check
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Compile Android before deploying
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          gradle -p android --no-daemon :app:assembleDebug
+          git diff --cached --check
+      - name: Deploy compatible Cloudflare Worker
+        if: inputs.mode == 'install'
+        working-directory: server
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          npm install --no-package-lock
+          npx wrangler deploy
+      - name: Verify live profile endpoint with propagation retries
+        if: inputs.mode == 'install'
+        timeout-minutes: 8
+        env:
+          SERVER: ${{ vars.CITYHUNT_SERVER }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {setTimeout as delay} from 'node:timers/promises';
+          const base=process.env.SERVER;
+          assert.match(base,/^https:\/\/[A-Za-z0-9.-]+$/);
+          const headers={'Cache-Control':'no-cache, no-store, max-age=0','Pragma':'no-cache'};
+          async function check(attempt){
+            const suffix='?verify='+Date.now()+'-'+attempt;
+            const service=await fetch(base+'/'+suffix,{headers,cache:'no-store',signal:AbortSignal.timeout(8000)});
+            assert.equal(service.status,200,'Worker HTTP status');
+            const info=await service.json();
+            assert.equal(info.version,'0.4.6','Worker version not propagated yet');
+            const denied=await fetch(base+'/profile'+suffix,{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({op:'get',key:'invalid'}),signal:AbortSignal.timeout(8000)});
+            assert.equal(denied.status,400,'Invalid credential must be rejected');
+            assert.match((await denied.json()).error,/odzyskiwania/);
+          }
+          let last;
+          for(let attempt=1;attempt<=24;attempt++){
+            try{
+              await check(attempt);
+              last=null;
+              console.log('Live Worker and profile endpoint verified on attempt '+attempt+'.');
+              break;
+            }catch(e){
+              last=e;
+              console.log('Attempt '+attempt+'/24: '+e.message);
+              if(attempt<24)await delay(10000);
+            }
+          }
+          if(last)throw new Error('Worker verification failed after propagation retries: '+last.message);
+          JS
+      - name: Commit and launch signed APK release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if ! git diff --cached --quiet; then
+            git commit -m 'BunSeek 0.4.6 curse notification fix or Android rollback'
+            git push origin HEAD:main
+          fi
+          gh workflow run release.yml --ref main
