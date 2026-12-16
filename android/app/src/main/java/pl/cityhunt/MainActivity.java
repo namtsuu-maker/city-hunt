@@ -8,7 +8,7 @@ public class MainActivity extends Activity {
  private void initClickSounds(){
   try{clickPool=new android.media.SoundPool.Builder().setMaxStreams(1).setAudioAttributes(new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build()).build();
    clickPool.setOnLoadCompleteListener((pool,id,status)->{if(status==0)readySounds.add(id);});
-   String[] names={"meow","kitten","purr","pop","bell","bunny"};int[] ids={R.raw.click_meow,R.raw.click_kitten,R.raw.click_purr,R.raw.click_pop,R.raw.click_bell,R.raw.click_bunny};
+   String[] names={"meow","kitten","purr","pop","bell","bunny","curse"};int[] ids={R.raw.click_meow,R.raw.click_kitten,R.raw.click_purr,R.raw.click_pop,R.raw.click_bell,R.raw.click_bunny,R.raw.click_curse};
    for(int i=0;i<names.length;i++)clickIds.put(names[i],clickPool.load(this,ids[i],1));
   }catch(Exception ignored){if(clickPool!=null){clickPool.release();clickPool=null;}}
  }
@@ -31,7 +31,7 @@ public class MainActivity extends Activity {
  @JavascriptInterface public String appVersion(){return BuildConfig.VERSION_NAME;}
  @JavascriptInterface public void appearanceBars(String hex,boolean light){if(hex==null||!hex.matches("#[0-9a-fA-F]{6}"))return;runOnUiThread(()->{int color=android.graphics.Color.parseColor(hex);getWindow().setStatusBarColor(color);getWindow().setNavigationBarColor(color);int flags=getWindow().getDecorView().getSystemUiVisibility();flags=light?flags|ViewFlags():flags&~ViewFlags();getWindow().getDecorView().setSystemUiVisibility(flags);});}
  private int ViewFlags(){return android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;}
- @JavascriptInterface public void openRollback(){runOnUiThread(()->new AlertDialog.Builder(MainActivity.this).setTitle("Rollback kodu").setMessage("Właściciel repozytorium: uruchom BunSeek 0.4.2 z opcją rollback-041. Powstanie wydanie 0.4.3 z kodem Android 0.4.1 dla wszystkich graczy. Nie cofa serwera. Możesz też natychmiast wybrać klasyczny układ w ustawieniach.").setNegativeButton("Anuluj",null).setPositiveButton("Otwórz GitHub",(d,w)->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/namtsuu-maker/city-hunt/actions/workflows/bunseek-042.yml")));}catch(Exception e){Core.error="Nie można otworzyć GitHuba.";}}).show());}
+ @JavascriptInterface public void openRollback(){runOnUiThread(()->new AlertDialog.Builder(MainActivity.this).setTitle("Rollback kodu").setMessage("Właściciel repozytorium: uruchom BunSeek 0.4.5 z opcją rollback-044. Powstanie wydanie 0.4.6 z wcześniejszym kodem Android dla wszystkich graczy. Nie cofa serwera. Możesz też natychmiast wybrać klasyczny układ w ustawieniach.").setNegativeButton("Anuluj",null).setPositiveButton("Otwórz GitHub",(d,w)->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/namtsuu-maker/city-hunt/actions/workflows/bunseek-045.yml")));}catch(Exception e){Core.error="Nie można otworzyć GitHuba.";}}).show());}
 
  @JavascriptInterface public void checkUpdates(){runOnUiThread(()->updater.check(true));}
  @JavascriptInterface public void syncNow(){Core.scheduleSync(true);}

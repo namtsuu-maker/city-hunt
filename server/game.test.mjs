@@ -18,7 +18,7 @@ test('variable player limits, team assignment, shared zone and two rounds',()=>{
 test('two-player solo, exact capacity and finish after two rounds',()=>{
  let s=newRoom('A',t,{capacity:2}),a=s.players[0];assert.throws(()=>apply(s,a.token,'start',{},t));apply(s,null,'join',{name:'B'},t);assert.throws(()=>apply(s,null,'join',{name:'C'},t));apply(s,a.token,'start',{hide:1,limit:5},t);for(let r=0;r<2;r++){let p=s.players[r],now=t+r*400000;apply(s,p.token,'sync',{loc:{...CENTER,acc:5,age:0}},now);apply(s,p.token,'zone',{},now);tick(s,now+60000);tick(s,now+360000);if(r===0)apply(s,a.token,'next',{},t+400000);}assert.equal(s.phase,'finished');assert.equal(s.scores.length,2);
 });
-test('reject empty team at start',()=>{let s=newRoom('A',t,{capacity:2,mode:'teams'}),a=s.players[0],b=apply(s,null,'join',{name:'B'},t);apply(s,b.token,'team',{team:'A'},t);assert.throws(()=>apply(s,a.token,'start',{},t),/Obie drużyny/);});
+test('reject empty team at start',()=>{let s=newRoom('A',t,{capacity:2,mode:'teams'}),a=s.players[0],b=apply(s,null,'join',{name:'B'},t);apply(s,a.token,'team',{id:b.id,team:'A'},t);assert.throws(()=>apply(s,a.token,'start',{},t),/Obie drużyny/);});
 
 test('worker create, join normalized code, lobby sync without GPS and missing room',async()=>{
  const {default:worker,GameRoom}=await import('./worker.mjs');let rooms=new Map();const env={ROOMS:{idFromName:c=>c,get(c){if(!rooms.has(c)){let data=new Map();rooms.set(c,new GameRoom({blockConcurrencyWhile:f=>f(),storage:{get:async k=>structuredClone(data.get(k)),put:async(k,v)=>data.set(k,structuredClone(v)),setAlarm:async()=>{},deleteAll:async()=>data.clear()}}));}return {fetch:(u,init)=>rooms.get(c).fetch(new Request(u,init))};}}};
@@ -43,7 +43,7 @@ test('solo lobby test question and cleanup on team change or leave',()=>{
  let s=newRoom('A',t,{capacity:2}),a=s.players[0],b=apply(s,null,'join',{name:'B'},t);
  apply(s,b.token,'testAsk',{},t);apply(s,a.token,'testAnswer',{id:s.testQuestion.id,answer:false},t);assert.equal(publicView(s,b,t).testQuestion.answer,false);
  apply(s,b.token,'leave',{},t);assert.equal(publicView(s,a,t).testQuestion,null);
- s=newRoom('A',t,{capacity:2,mode:'teams'});a=s.players[0];b=apply(s,null,'join',{name:'B'},t);apply(s,b.token,'testAsk',{},t);apply(s,b.token,'team',{team:'A'},t);assert.equal(s.testQuestion,null);
+ s=newRoom('A',t,{capacity:2,mode:'teams'});a=s.players[0];b=apply(s,null,'join',{name:'B'},t);apply(s,b.token,'testAsk',{},t);apply(s,a.token,'team',{id:b.id,team:'A'},t);assert.equal(s.testQuestion,null);
 });
 
  test('practice uses real GPS, instant search, repeated questions and reset without cards',()=>{
