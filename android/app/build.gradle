@@ -3,7 +3,7 @@ android {
  namespace 'pl.cityhunt'
  compileSdk 35
  defaultConfig {
-  applicationId 'pl.cityhunt'; minSdk 26; targetSdk 35; versionCode 27; versionName '0.4.9'
+  applicationId 'pl.cityhunt'; minSdk 26; targetSdk 35; versionCode 28; versionName '0.4.10'
   def repo = System.getenv('CITYHUNT_REPO') ?: ''
   def server = System.getenv('CITYHUNT_SERVER') ?: ''
   if (repo && !(repo ==~ /[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+/)) throw new GradleException('Invalid repository')
@@ -11,6 +11,7 @@ android {
   buildConfigField 'String', 'UPDATE_REPO', '"'+repo+'"'
   buildConfigField 'String', 'DEFAULT_SERVER', '"'+server+'"'
  }
+ androidResources { noCompress += ['mp4'] }
  buildFeatures { buildConfig true }
  signingConfigs {
   release {
