@@ -1,0 +1,142 @@
+name: BunSeek 0.4.9
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: cityhunt-release
+  cancel-in-progress: false
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Apply BunSeek 0.4.9
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          import json,hashlib
+          changes=json.loads(r'''{"server/worker.mjs": [["b.profileLink={id,...profilePublic(p)};b.name=p.name;", "b.profileLink={id,...profilePublic(p)};\n // The profile credential authenticates identity, cosmetics and XP. The entry\n // form supplies a temporary room nickname; an empty field uses the profile name.\n if(b.name==null||(typeof b.name==='string'&&!b.name.trim()))b.name=p.name;"], ["version:'0.4.8'", "version:'0.4.9'"]], "android/app/build.gradle": [["versionCode 26; versionName '0.4.8'", "versionCode 27; versionName '0.4.9'"]], "android/app/src/main/assets/index.html": [["<label>Twoja nazwa</label><input id=\"name\" maxlength=\"24\" placeholder=\"Pseudonim\">", "<label for=\"name\">Nick w pokoju</label><input id=\"name\" maxlength=\"24\" placeholder=\"Pseudonim\"><small>Jeśli masz profil, puste pole użyje jego nazwy. Wpisany nick obowiązuje tylko w pokoju.</small>"], ["txt('profileDisplayTitle',p?profileTitleName(p.title):'Zacznij swoją przygodę!');if(!p)return;", "txt('profileDisplayTitle',p?profileTitleName(p.title):'Zacznij swoją przygodę!');$('name').placeholder=p?.name||'Pseudonim';if(!p)return;"], ["if(!val('name')&&!inRoom)$('name').value=p.name;const level=", "const level="], ["txt('appVersion','0.4.8')", "txt('appVersion','0.4.9')"]], "server/profile.test.mjs": [["name:'Spoof',capacity:2,profileKey:akey});assert.equal(a.state.players[0].name,'A');", "name:'Room alias',capacity:2,profileKey:akey});assert.equal(a.state.players[0].name,'Room alias');"], ["function complete(practice=false,abort=false)", "test('authenticated Yuto room alias triggers the clip for all current players while keeping profile unchanged',async()=>{\n const {post}=harness();\n await post('/profile',{op:'create',name:'Actual host',key:akey});\n await post('/profile',{op:'create',name:'Actual guest',key:bkey});\n const a=await post('/create',{name:'Host alias',capacity:3,profileKey:akey});\n assert.equal(a.status,200);assert.equal(a.state.players[0].name,'Host alias');\n const b=await post('/room',{code:a.code,action:'join',name:'  yUtO  ',profileKey:bkey});\n assert.equal(b.status,200);assert.equal(b.state.players[1].name,'yUtO');\n assert.equal(b.state.players[1].avatar,'bunny');assert.equal(b.state.lobbyClips.length,1);\n const host=await post('/room',{code:a.code,action:'sync',token:a.token});\n assert.deepEqual(host.state.lobbyClips,b.state.lobbyClips);\n assert.equal((await post('/profile',{op:'get',key:bkey})).profile.name,'Actual guest');\n assert.equal((await post('/profile',{op:'get',key:akey})).profile.name,'Actual host');\n assert.equal((await post('/room',{code:a.code,action:'join',name:'Yuto',profileKey:bkey})).status,400);\n assert.ok(!JSON.stringify(host).includes(await profileId(bkey)));\n});\ntest('blank nick falls back to authenticated profile, chosen alias supersedes Yuto profile name, invalid alias rejected',async()=>{\n const {post}=harness();\n await post('/profile',{op:'create',name:'Yuto',key:akey});\n await post('/profile',{op:'create',name:'Mochi',key:bkey});\n const a=await post('/create',{name:'Not Yuto',capacity:3,profileKey:akey});\n assert.equal(a.status,200);assert.equal(a.state.players[0].name,'Not Yuto');assert.deepEqual(a.state.lobbyClips,[]);\n assert.equal((await post('/room',{code:a.code,action:'join',name:'x'.repeat(25),profileKey:bkey})).status,400);\n assert.equal((await post('/room',{code:a.code,action:'join',name:123,profileKey:bkey})).status,400);\n const b=await post('/room',{code:a.code,action:'join',name:'  ',profileKey:bkey});\n assert.equal(b.status,200);assert.equal(b.state.players[1].name,'Mochi');assert.deepEqual(b.state.lobbyClips,[]);\n const c=await post('/create',{name:'',capacity:2,profileKey:akey});\n assert.equal(c.status,200);assert.equal(c.state.players[0].name,'Yuto');assert.equal(c.state.lobbyClips.length,1);\n const d=await post('/create',{name:'YUTO',capacity:2,profileKey:bkey});\n assert.equal(d.status,200);assert.equal(d.state.players[0].name,'YUTO');assert.equal(d.state.lobbyClips.length,1);\n assert.equal((await post('/create',{name:'',capacity:2})).status,400);\n});\nfunction complete(practice=false,abort=false)"], ["const a=await post('/create',{name:'A',capacity:2,profileKey:akey}),b=await post('/room',{action:'join',code:a.code,name:'B',profileKey:bkey});const room=", "const a=await post('/create',{name:'Room A',capacity:2,profileKey:akey}),b=await post('/room',{action:'join',code:a.code,name:'Room B',profileKey:bkey});assert.equal(a.state.players[0].name,'Room A');assert.equal(b.state.players[1].name,'Room B');const room="], ["assert.equal(aa.games,1);assert.equal(bb.games,1);assert.equal(bb.wins,1);", "assert.equal(aa.name,'A');assert.equal(bb.name,'B');assert.equal(aa.games,1);assert.equal(bb.games,1);assert.equal(bb.wins,1);"]]}''')
+          version=Path('android/app/build.gradle').read_text()
+          asset=Path('android/app/src/main/assets/lobby-surprise.mp4')
+          assert asset.is_file() and hashlib.sha256(asset.read_bytes()).hexdigest()=='c9bb18e6a7b762c1275a69e0fe719e26e7893d568afe42fff15c1459c3e75810', 'The existing 0.4.8 media asset is missing or changed.'
+          if "versionCode 27; versionName '0.4.9'" in version:
+              for name,pairs in changes.items():
+                  current=Path(name).read_text()
+                  for old,new in pairs:
+                      assert new in current, ('0.4.9 exists but is not the expected version',name,old[:80])
+              raise SystemExit(0)
+          assert "versionCode 26; versionName '0.4.8'" in version, 'Run BunSeek 0.4.8 first.'
+          result={}
+          for name,pairs in changes.items():
+              current=Path(name).read_text()
+              for old,new in pairs:
+                  assert current.count(old)==1, (name,old[:100],current.count(old))
+                  current=current.replace(old,new,1)
+              result[name]=current
+          for name,content in result.items():
+              Path(name).write_text(content,encoding='utf-8')
+          PYCODE
+      - name: Verify game, profiles, cards, investigation, and UI syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test server/*.test.mjs
+          node --check server/worker.mjs
+          node --check server/profile.mjs
+          node --check server/cards.mjs
+          node --check server/investigation.mjs
+          python3 - <<'PY'
+          from pathlib import Path
+          import re,xml.etree.ElementTree as ET
+          s=Path('android/app/src/main/assets/index.html').read_text()
+          Path('/tmp/bunseek-ui.js').write_text(re.search(r'<script>(.*?)</script>',s,re.S)[1])
+          ET.parse('android/app/src/main/AndroidManifest.xml')
+          PY
+          node --check /tmp/bunseek-ui.js
+          git diff --check
+          git add android/app/build.gradle android/app/src/main server/game.mjs server/worker.mjs server/profile.mjs server/profile.test.mjs server/cards.mjs server/cards.test.mjs server/results.test.mjs server/investigation.mjs server/investigation.test.mjs server/practice-cards.test.mjs server/game.test.mjs server/lobby.test.mjs server/locations.test.mjs server/curse-notice.test.mjs server/endgame.test.mjs server/lobby-clip.test.mjs
+          git diff --cached --check
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Compile Android before deploying
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          gradle -p android --no-daemon :app:assembleDebug
+          git diff --cached --check
+      - name: Deploy compatible Cloudflare Worker
+        working-directory: server
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          npm install --no-package-lock
+          npx wrangler deploy
+      - name: Verify live profile endpoint with propagation retries
+        timeout-minutes: 8
+        env:
+          SERVER: ${{ vars.CITYHUNT_SERVER }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {setTimeout as delay} from 'node:timers/promises';
+          const base=process.env.SERVER;
+          assert.match(base,/^https:\/\/[A-Za-z0-9.-]+$/);
+          const headers={'Cache-Control':'no-cache, no-store, max-age=0','Pragma':'no-cache'};
+          async function check(attempt){
+            const suffix='?verify='+Date.now()+'-'+attempt;
+            const service=await fetch(base+'/'+suffix,{headers,cache:'no-store',signal:AbortSignal.timeout(8000)});
+            assert.equal(service.status,200,'Worker HTTP status');
+            const info=await service.json();
+            assert.equal(info.version,'0.4.9','Worker version not propagated yet');
+            const denied=await fetch(base+'/profile'+suffix,{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({op:'get',key:'invalid'}),signal:AbortSignal.timeout(8000)});
+            assert.equal(denied.status,400,'Invalid credential must be rejected');
+            assert.match((await denied.json()).error,/odzyskiwania/);
+          }
+          let last;
+          for(let attempt=1;attempt<=24;attempt++){
+            try{
+              await check(attempt);
+              last=null;
+              console.log('Live Worker and profile endpoint verified on attempt '+attempt+'.');
+              break;
+            }catch(e){
+              last=e;
+              console.log('Attempt '+attempt+'/24: '+e.message);
+              if(attempt<24)await delay(10000);
+            }
+          }
+          if(last)throw new Error('Worker verification failed after propagation retries: '+last.message);
+          JS
+      - name: Commit and launch signed APK release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if ! git diff --cached --quiet; then
+            git commit -m 'BunSeek 0.4.9'
+            git push origin HEAD:main
+          fi
+          gh workflow run release.yml --ref main
