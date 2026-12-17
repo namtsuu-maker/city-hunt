@@ -1,0 +1,163 @@
+name: BunSeek 0.4.8
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: cityhunt-release
+  cancel-in-progress: false
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Apply BunSeek 0.4.8
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          import json,hashlib
+          changes=json.loads(r'''{"server/game.mjs": [["function makePlayer(name){", "// An ephemeral, audience-scoped lobby event. Never expose the recipient list to clients.\nconst LOBBY_CLIP_TTL=120000;\nfunction lobbyClip(s,p,now){\n if(p.name.trim().toLowerCase()!=='yuto')return;\n const event={id:id(),at:now,recipients:s.players.map(x=>x.id)};\n s.lobbyClips=[...(s.lobbyClips||[]).filter(e=>now-e.at<=LOBBY_CLIP_TTL),event].slice(-24);\n}\nfunction makePlayer(name){"], ["return {created:now,host:p.id,players:[p],round:-1,phase:'lobby'", "const s={created:now,host:p.id,players:[p],round:-1,phase:'lobby'"], ["settings:{hide:25,limit:120,radius:150,capacity,mode},confirmed:[]};}", "settings:{hide:25,limit:120,radius:150,capacity,mode},confirmed:[]};lobbyClip(s,p,now);return s;}"], ["return {now,testQuestion:s.phase==='lobby'", "return {now,lobbyClips:s.phase==='lobby'?(s.lobbyClips||[]).filter(e=>now-e.at<=LOBBY_CLIP_TTL&&e.recipients.includes(p.id)).map(e=>({id:e.id,at:e.at})):[],testQuestion:s.phase==='lobby'"], ["s.players.push(p);return p;}", "s.players.push(p);lobbyClip(s,p,now);return p;}"], ["function resetRound(s,now){s.curseNotices=[];", "function resetRound(s,now){s.lobbyClips=[];s.curseNotices=[];"]], "android/app/src/main/assets/index.html": [["</style>", "\n/* This overlay exists only while a private lobby event is playing. */\n#lobbyClipOverlay{position:fixed;inset:0;z-index:2000;display:grid;place-items:center;padding:16px;background:rgba(22,9,29,.84);overflow:hidden}\n#lobbyClipOverlay[hidden]{display:none}\n.lobby-clip-card{position:relative;width:min(100%,520px,calc(100dvh - 100px));padding:6px;border-radius:22px;background:#1e1228;border:2px solid #f5b5e3;box-shadow:0 12px 70px #000b,0 0 25px #e990e55c;animation:lobby-clip-in .58s cubic-bezier(.16,.88,.25,1.14) both}\n.lobby-clip-card video{display:block;width:100%;aspect-ratio:1;max-height:calc(100dvh - 116px);object-fit:contain;background:#000;border-radius:15px}\n.lobby-clip-close{position:absolute;z-index:2;right:10px;top:10px;width:40px;height:40px;padding:0;display:grid;place-items:center;border:1px solid #fff9;border-radius:100%;background:#160b22c7;color:#fff;font-size:25px;line-height:1}\n.lobby-clip-fallback{position:absolute;z-index:2;left:50%;top:50%;transform:translate(-50%,-50%);white-space:nowrap;color:#fff;background:#a53780;border:1px solid #fff9}\n.lobby-clip-fallback[hidden]{display:none}\n@keyframes lobby-clip-in{0%{opacity:0;transform:translateY(85vh) rotate(-8deg) scale(.72)}70%{opacity:1;transform:translateY(-13px) rotate(1.5deg) scale(1.025)}100%{opacity:1;transform:none}}\n@media(prefers-reduced-motion:reduce){.lobby-clip-card{animation:none}}\n</style>"], ["<script>\nconst $=", "<div id=\"lobbyClipOverlay\" hidden role=\"dialog\" aria-modal=\"true\" aria-label=\"Filmik\"><div id=\"lobbyClipHolder\"></div></div>\n<script>\nconst $="], ["#lobbyClipOverlay[hidden]{display:none}", "#lobbyClipOverlay[hidden]{display:none}\n#lobbyClipHolder{width:100%;display:grid;place-items:center;min-width:0}"], ["function update(raw){", "let lobbyClipRoom='',lobbyClipActive=null,lobbyClipQueue=[],lobbyClipSeen=new Set(),lobbyClipPaused=false;\nfunction lobbyClipStop(advance=true){\n const old=lobbyClipActive;lobbyClipActive=null;\n if(old){clearTimeout(old.timer);old.video.onended=null;old.video.onerror=null;old.video.pause();old.video.removeAttribute('src');old.video.load();}\n $('lobbyClipOverlay').hidden=true;$('lobbyClipHolder').replaceChildren();\n if(advance)lobbyClipNext();\n}\nfunction lobbyClipPlay(item){\n if(lobbyClipActive!==item||lobbyClipPaused)return;\n item.fallback.hidden=true;\n try{const playing=item.video.play();if(playing&&playing.catch)playing.catch(()=>{if(lobbyClipActive===item&&!lobbyClipPaused)item.fallback.hidden=false;});}\n catch(e){if(lobbyClipActive===item&&!lobbyClipPaused)item.fallback.hidden=false;}\n}\nfunction lobbyClipNext(){\n if(lobbyClipActive||lobbyClipPaused||S.phase!=='lobby'||!snap.code)return;\n while(lobbyClipQueue.length){\n  const event=lobbyClipQueue.shift();\n  if(Math.max(0,Number(snap.syncAge)||0)+S.now-event.at>120000)continue;\n  let claimed=true;try{claimed=Native.claimLobbyClip(event.id);}catch(e){/* older preview bridge: session dedup below */}\n  if(!claimed)continue;\n  const card=make('div','','lobby-clip-card'),video=document.createElement('video'),close=button('×',()=>lobbyClipStop()),fallback=button('Odtwórz filmik',()=>lobbyClipActive&&lobbyClipPlay(lobbyClipActive));\n  close.className='lobby-clip-close';close.setAttribute('aria-label','Zamknij filmik');\n  fallback.className='lobby-clip-fallback';fallback.hidden=true;\n  video.src='lobby-surprise.mp4';video.preload='auto';video.playsInline=true;video.setAttribute('playsinline','');video.muted=false;video.volume=1;video.controls=false;\n  const item={id:event.id,video,fallback,timer:null};lobbyClipActive=item;\n  video.onended=()=>{if(lobbyClipActive===item)lobbyClipStop();};\n  video.onerror=()=>{if(lobbyClipActive===item)lobbyClipStop();};\n  card.append(video,close,fallback);$('lobbyClipHolder').replaceChildren(card);$('lobbyClipOverlay').hidden=false;\n  // A damaged or stalled media asset must never trap the player in the overlay.\n  item.timer=setTimeout(()=>{if(lobbyClipActive===item)lobbyClipStop();},45000);\n  lobbyClipPlay(item);return;\n }\n}\nfunction lobbyClipSync(){\n const room=[snap.url,snap.code,S.me].join('|');\n if(room!==lobbyClipRoom||S.phase!=='lobby'||!snap.code){\n  lobbyClipQueue=[];lobbyClipSeen.clear();lobbyClipStop(false);lobbyClipRoom=room;\n }\n if(S.phase!=='lobby'||!snap.code)return;\n for(const e of S.lobbyClips||[]){\n  if(!e||typeof e.id!=='string'||!Number.isFinite(e.at)||lobbyClipSeen.has(e.id))continue;\n  lobbyClipSeen.add(e.id);lobbyClipQueue.push(e);\n }\n lobbyClipNext();\n}\nwindow.lobbyClipPause=()=>{lobbyClipPaused=true;if(lobbyClipActive)lobbyClipActive.video.pause();};\nwindow.lobbyClipResume=()=>{lobbyClipPaused=false;if(lobbyClipActive)lobbyClipPlay(lobbyClipActive);else lobbyClipNext();};\ndocument.addEventListener('visibilitychange',()=>{if(document.hidden)window.lobbyClipPause();else window.lobbyClipResume();});\nfunction update(raw){"], ["S=snap.state||{};endgameDraw();", "S=snap.state||{};lobbyClipSync();endgameDraw();"], ["txt('appVersion','0.4.7')", "txt('appVersion','0.4.8')"]], "android/app/src/main/java/pl/cityhunt/MainActivity.java": [["s.setJavaScriptEnabled(true);", "s.setJavaScriptEnabled(true);s.setMediaPlaybackRequiresUserGesture(false);"], ["@Override protected void onResume(){super.onResume();handler.post(refresh);", "@Override protected void onResume(){super.onResume();if(web!=null)web.evaluateJavascript(\"window.lobbyClipResume && window.lobbyClipResume()\",null);handler.post(refresh);"], ["@Override protected void onPause(){if(clickPool", "@Override protected void onPause(){if(web!=null)web.evaluateJavascript(\"window.lobbyClipPause && window.lobbyClipPause()\",null);if(clickPool"], [" @JavascriptInterface public String appVersion(){return BuildConfig.VERSION_NAME;}", " @JavascriptInterface public boolean claimLobbyClip(String id){\n  if(id==null||!id.matches(\"[0-9a-fA-F-]{36}\"))return false;\n  synchronized(Core.class){\n   try{\n    SharedPreferences seen=getSharedPreferences(\"cityhunt_lobby_media\",MODE_PRIVATE);\n    JSONArray prev=new JSONArray(seen.getString(\"seen\",\"[]\"));\n    for(int i=0;i<prev.length();i++)if(id.equals(prev.optString(i)))return false;\n    JSONArray next=new JSONArray();\n    for(int i=Math.max(0,prev.length()-127);i<prev.length();i++)next.put(prev.optString(i));\n    next.put(id);\n    return seen.edit().putString(\"seen\",next.toString()).commit();\n   }catch(Exception e){return false;}\n  }\n }\n @JavascriptInterface public String appVersion(){return BuildConfig.VERSION_NAME;}"]], "android/app/build.gradle": [["versionCode 25; versionName '0.4.7'", "versionCode 26; versionName '0.4.8'"]], "server/worker.mjs": [["version:'0.4.7'", "version:'0.4.8'"]]}''')
+          new_files=json.loads(r'''{"server/lobby-clip.test.mjs": "import {test} from 'node:test';\nimport assert from 'node:assert/strict';\nimport {newRoom,apply,publicView} from './game.mjs';\nconst t=1000000;\nconst events=(s,p,now=t)=>publicView(s,p,now).lobbyClips;\nconst join=(s,name,now=t)=>apply(s,null,'join',{name},now);\ntest('Yuto exact nickname, case insensitive and trimmed, triggers for every present player including joiner',()=>{\n for(const name of ['Yuto','yuto','YUTO','yUtO','  Yuto  ']){\n  const s=newRoom('Host',t,{capacity:4}),a=s.players[0],b=join(s,'Other'),y=join(s,name);\n  const event=events(s,a)[0];assert.ok(event.id);assert.equal(event.at,t);\n  assert.deepEqual(events(s,b),[event]);assert.deepEqual(events(s,y),[event]);\n  assert.deepEqual(Object.keys(event).sort(),['at','id']);\n  apply(s,a.token,'sync',{},t+10);assert.deepEqual(events(s,a,t+10),[event]);\n }\n});\ntest('other names do not trigger, including substrings and similar spellings',()=>{\n const s=newRoom('Yutoo',t,{capacity:8}),a=s.players[0];\n for(const name of ['Yu to','Yuto123','xYuto','yut','Yūto','player Yuto','Yut0'])join(s,name);\n assert.deepEqual(events(s,a),[]);\n});\ntest('a later guest does not receive historical event; repeated Yuto joins create independent events',()=>{\n const s=newRoom('Host',t,{capacity:4}),a=s.players[0],y=join(s,'YUTO');\n const event=events(s,a)[0],b=join(s,'Later',t+5);\n assert.deepEqual(events(s,b,t+5),[]);\n apply(s,y.token,'leave',{},t+10);\n const y2=join(s,'Yuto',t+15);\n const next=events(s,a,t+15)[1];assert.notEqual(event.id,next.id);\n assert.deepEqual(events(s,b,t+15),[next]);assert.deepEqual(events(s,y2,t+15),[next]);\n});\ntest('host nickname triggers on creation, events expire and do not enter an active round',()=>{\n const s=newRoom('Yuto',t,{capacity:2}),a=s.players[0];\n assert.equal(events(s,a).length,1);const b=join(s,'Ordinary');\n assert.deepEqual(events(s,b),[]);assert.deepEqual(events(s,a,t+120001),[]);\n apply(s,a.token,'start',{hide:1,limit:5},t+100);\n assert.deepEqual(events(s,a,t+100),[]);assert.deepEqual(s.lobbyClips,[]);\n assert.throws(()=>join(s,'Yuto',t+101));assert.deepEqual(events(s,b,t+101),[]);\n});\ntest('full lobby rejects Yuto without creating an event',()=>{\n const s=newRoom('Host',t,{capacity:2}),a=s.players[0];join(s,'Other');assert.throws(()=>join(s,'Yuto'));\n assert.deepEqual(events(s,a),[]);\n});\n"}''')
+          source=Path('lobby-surprise.mp4')
+          asset=Path('android/app/src/main/assets/lobby-surprise.mp4')
+          expected='c9bb18e6a7b762c1275a69e0fe719e26e7893d568afe42fff15c1459c3e75810'
+          def verify_media(path):
+              assert path.is_file(), f'Missing {path}. Upload the supplied MP4 to the root of the repository.'
+              assert hashlib.sha256(path.read_bytes()).hexdigest()==expected, f'Wrong video: {path}'
+          version=Path('android/app/build.gradle').read_text()
+          if "versionCode 26; versionName '0.4.8'" in version:
+              for name,pairs in changes.items():
+                  current=Path(name).read_text()
+                  # Later replacements may modify text introduced by an earlier one.
+                  for i,(old,new) in enumerate(pairs):
+                      for a,b in pairs[i+1:]:
+                          new=new.replace(a,b)
+                      assert new in current, ('0.4.8 already exists, but not with the expected changes',name,old[:80])
+              for name,content in new_files.items():
+                  assert Path(name).read_text()==content, name
+              verify_media(asset)
+              if source.exists():
+                  verify_media(source);source.unlink()
+              raise SystemExit(0)
+          assert "versionCode 25; versionName '0.4.7'" in version, 'Run BunSeek 0.4.7 first.'
+          verify_media(source)
+          assert not asset.exists(), 'Unexpected destination video already exists'
+          result={}
+          for name,pairs in changes.items():
+              current=Path(name).read_text()
+              for old,new in pairs:
+                  assert current.count(old)==1, (name,old[:100],current.count(old))
+                  current=current.replace(old,new,1)
+              result[name]=current
+          for name,content in new_files.items():
+              assert not Path(name).exists(), name
+              result[name]=content
+          for name,content in result.items():
+              Path(name).write_text(content,encoding='utf-8')
+          source.rename(asset)
+          verify_media(asset)
+          PYCODE
+      - name: Verify game, profiles, cards, investigation, and UI syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test server/*.test.mjs
+          node --check server/worker.mjs
+          node --check server/profile.mjs
+          node --check server/cards.mjs
+          node --check server/investigation.mjs
+          python3 - <<'PY'
+          from pathlib import Path
+          import re,xml.etree.ElementTree as ET
+          s=Path('android/app/src/main/assets/index.html').read_text()
+          Path('/tmp/bunseek-ui.js').write_text(re.search(r'<script>(.*?)</script>',s,re.S)[1])
+          ET.parse('android/app/src/main/AndroidManifest.xml')
+          PY
+          node --check /tmp/bunseek-ui.js
+          git diff --check
+          git add android/app/build.gradle android/app/src/main server/game.mjs server/worker.mjs server/profile.mjs server/profile.test.mjs server/cards.mjs server/cards.test.mjs server/results.test.mjs server/investigation.mjs server/investigation.test.mjs server/practice-cards.test.mjs server/game.test.mjs server/lobby.test.mjs server/locations.test.mjs server/curse-notice.test.mjs server/endgame.test.mjs server/lobby-clip.test.mjs
+          if git ls-files --error-unmatch lobby-surprise.mp4 >/dev/null 2>&1; then git add -u -- lobby-surprise.mp4; fi
+          git diff --cached --check
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Compile Android before deploying
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          gradle -p android --no-daemon :app:assembleDebug
+          git diff --cached --check
+      - name: Deploy compatible Cloudflare Worker
+        working-directory: server
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          npm install --no-package-lock
+          npx wrangler deploy
+      - name: Verify live profile endpoint with propagation retries
+        timeout-minutes: 8
+        env:
+          SERVER: ${{ vars.CITYHUNT_SERVER }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {setTimeout as delay} from 'node:timers/promises';
+          const base=process.env.SERVER;
+          assert.match(base,/^https:\/\/[A-Za-z0-9.-]+$/);
+          const headers={'Cache-Control':'no-cache, no-store, max-age=0','Pragma':'no-cache'};
+          async function check(attempt){
+            const suffix='?verify='+Date.now()+'-'+attempt;
+            const service=await fetch(base+'/'+suffix,{headers,cache:'no-store',signal:AbortSignal.timeout(8000)});
+            assert.equal(service.status,200,'Worker HTTP status');
+            const info=await service.json();
+            assert.equal(info.version,'0.4.8','Worker version not propagated yet');
+            const denied=await fetch(base+'/profile'+suffix,{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({op:'get',key:'invalid'}),signal:AbortSignal.timeout(8000)});
+            assert.equal(denied.status,400,'Invalid credential must be rejected');
+            assert.match((await denied.json()).error,/odzyskiwania/);
+          }
+          let last;
+          for(let attempt=1;attempt<=24;attempt++){
+            try{
+              await check(attempt);
+              last=null;
+              console.log('Live Worker and profile endpoint verified on attempt '+attempt+'.');
+              break;
+            }catch(e){
+              last=e;
+              console.log('Attempt '+attempt+'/24: '+e.message);
+              if(attempt<24)await delay(10000);
+            }
+          }
+          if(last)throw new Error('Worker verification failed after propagation retries: '+last.message);
+          JS
+      - name: Commit and launch signed APK release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if ! git diff --cached --quiet; then
+            git commit -m 'BunSeek 0.4.8'
+            git push origin HEAD:main
+          fi
+          gh workflow run release.yml --ref main
