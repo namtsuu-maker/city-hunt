@@ -1,0 +1,757 @@
+name: BunSeek 0.5.0
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: cityhunt-release
+  cancel-in-progress: false
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Apply BunSeek 0.5.0 - part 1
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'BUNSEEK_PY'
+          from pathlib import Path
+          import hashlib,json
+          def digest(text):
+              return hashlib.sha256(text.encode('utf-8')).hexdigest()
+          def patch(filename,base,updated,edits):
+              path=Path(filename)
+              current=path.read_text(encoding='utf-8') if path.exists() else ''
+              if digest(current)==updated:
+                  print(filename,'already at 0.5.0')
+                  return
+              if digest(current)!=base:
+                  raise SystemExit('Unexpected base for '+filename+' (expected 0.4.10). No changes pushed.')
+              for start,end,content in reversed(edits):
+                  current=current[:start]+content+current[end:]
+              if digest(current)!=updated:
+                  raise SystemExit('Failed to validate '+filename)
+              path.write_text(current,encoding='utf-8')
+              print(filename,'verified')
+          patch('android/app/build.gradle',
+            'b972bacd7a544f0adb47e6c298ffff265c0d7d2f4fdd86e8f25bda4d3d2952bd',
+            '118a17b908c35ed3c6c277531f72bda4ef88485c8ab97b938060b898fac0514e',[
+              (108,201,"  applicationId 'pl.cityhunt'; minSdk 26; targetSdk 35; versionCode 29; versionName '0.5.0'\n"),
+          ])
+          patch('android/app/src/main/AndroidManifest.xml',
+            '2d767e0336d1c082fb380aef5f89fdd609d3e2b9831a2a41c2e76891a647690a',
+            'f9b53567d0714217c5ae04c99d6fa48f1b4dd200116d66f1cc0607ce601ace76',[
+              (134,134,' <uses-permission android:name="android.permission.WAKE_LOCK" />\n'),
+          ])
+          patch('android/app/src/main/assets/index.html',
+            'a4d668b77ef505fd899dc84a5e495d848f4620de8099a4aac6eabdc75803571d',
+            'f9bf5d6f99161d68d4fc121c0cf1359b011e51553b8c06f5124e203b49fc45ab',[
+              (38252,38252,r'''#livePins{position:absolute;inset:0;pointer-events:none;z-index:2;overflow:hidden}
+          .live-pin{position:absolute;left:0;top:0;width:0;height:0;transition-property:transform;transition-timing-function:linear}
+          .runner-dot,.runner-stem,.runner-halo,.runner-tag{position:absolute;left:0;top:0}
+          .runner-dot,.runner-halo{border-radius:50%;transform:translate(-50%,-50%);background:var(--pin)}
+          .runner-dot{width:12px;height:12px;border:2px solid #fff;box-shadow:0 1px 5px #17233288}
+          .runner-halo{opacity:.23;outline:1px solid var(--pin)}
+          .runner-stem{height:2px;background:var(--pin);transform-origin:left center}
+          .runner-tag{display:grid;place-items:center;gap:2px;filter:drop-shadow(0 1px 2px #17233255)}
+          .runner-tag .profile-avatar,.runner-row .profile-avatar{width:34px;height:34px;margin:0;border:2px solid var(--pin);background:#fffaf4;box-shadow:0 0 0 2px white}
+          .runner-tag .profile-avatar svg{position:static;width:88%;height:88%}
+          .runner-tag span{font-size:11px;line-height:15px;max-width:65px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:6px;background:#1a2131;color:white;padding:1px 6px;font-weight:700}
+          .runner-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;gap:8px}
+          .runner-head h2{margin:0}.runner-head button{font-size:13px;padding:8px 12px;min-height:40px}
+          #seekerFixes h3{margin:16px 0 5px;font-size:16px}
+          #seekerFixes .runner-row{display:flex;align-items:center;text-align:left;width:100%;padding:11px 3px;gap:11px;border:0;border-radius:0;border-top:1px solid var(--line);background:transparent;color:var(--ink);box-shadow:none}
+          #seekerFixes .runner-row:disabled{opacity:1}
+          .runner-bio{display:grid;flex:1;min-width:0;gap:2px}.runner-bio strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
+          .runner-bio small{font-size:12px;color:var(--muted);font-weight:500;line-height:1.35}
+          .runner-gap{max-width:38%;font-size:12px;line-height:1.3;text-align:right;font-weight:750;font-variant-numeric:tabular-nums}
+          .runner-row[data-near=true] .runner-gap{background:#ffe0e4;color:#8f1935;padding:6px 8px;border-radius:9px}
+          #zoneKey{margin-top:8px;font-size:12px;display:flex;gap:14px;flex-wrap:wrap}
+          #zoneKey span:before{content:"";display:inline-block;width:10px;height:10px;border:2px solid #16a34a;border-radius:50%;margin-right:5px;vertical-align:-2px}
+          #zoneKey span+span:before{border-color:var(--edge,#e5a338)}
+          #fieldAlert{font-size:14px;overflow-wrap:anywhere;line-height:1.4}
+          '''),
+              (38913,38913,'<div id="fieldAlert" class="endgame-bar hidden" data-mode="unknown" role="status"></div>\n'),
+              (42450,42450,'div class="runner-head"><'),
+              (42465,42465,'><button onclick="fitRunners()">Pokaż wszystkich</button></div'),
+              (42646,42646,'id="livePins" aria-hidden="true"></div><div '),
+              (42748,42748,'aria-label="Wyśrodkuj na mojej pozycji" '),
+              (42843,42843,'></div><div id="zoneKey" class="hidden"><span>Strefa</span><span>Endgame +50 m</span></div><div id="seekerFixes" class="hidden"'),
+              (43014,43057,''),
+              (119330,119333,'5.'),
+              (128921,129086,r'''const livePins=new Map();
+          let liveRoom='',liveRoster='',lastViewport='',liveVisible=false,initialFit=false;
+          function validLink(){return snap.syncAge>=0&&snap.syncAge<=20000&&!snap.sessionInvalid;}
+          function remoteFix(p){
+           const l=p?.loc;
+           return validLink()&&l&&Number.isFinite(l.time)&&Number.isFinite(S.now)&&S.now>=l.time&&S.now-l.time+snap.syncAge<=20000&&l.acc>0&&l.acc<=25?l:null;
+          }
+          function myFix(){
+           const l=snap.gps;
+           return snap.tracking&&l&&!l.mock&&l.age>=0&&l.age<=20000&&l.acc>0&&l.acc<=25?l:null;
+          }
+          function pinFix(p){
+           if(p.id===S.me)return myFix();
+           return S.phase==='search'&&p.role==='seeker'?remoteFix(p):null;
+          }
+          function zoneDistance(l){
+           if(!l||!S.zone||S.phase!=='search'||S.role!=='hider')return '';
+           const gap=distance(S.zone,l)-S.settings.radius;
+           return gap<=0?'W strefie':Math.max(1,Math.round(gap))+' m do strefy';
+          }
+          function liveStatus(){
+           const active=!!snap.code&&!snap.sessionInvalid&&['hide','search'].includes(S.phase);
+           const room=active?[snap.url,snap.code,S.me,S.round,S.phase].join('|'):'';
+           if(room!==liveRoom){
+            liveRoom=room;liveRoster='';lastViewport='';liveVisible=false;initialFit=active&&S.phase==='search';livePins.clear();
+            $('livePins').replaceChildren();$('seekerFixes').replaceChildren();
+            $('overlay').replaceChildren();
+            if(S.phase==='hide')center=myFix()||{lat:53.45198,lon:17.53169};
+           }
+           const search=active&&S.phase==='search',hiding=search&&S.role==='hider';
+           const seekers=search?(S.players||[]).filter(p=>p.role==='seeker'&&p.id!==S.me):[];
+           const lost=search&&validLink()?(S.players||[]).filter(p=>{
+            if(p.id===S.me)return !myFix();
+            if(p.role==='seeker')return !remoteFix(p);
+            return p.gpsStatus&&p.gpsStatus!=='ok';
+           }):[];
+           const issues=[];
+           if(active&&!validLink())issues.push('Brak aktualnych danych z serwera.');
+           else if(active&&!search&&!myFix())issues.push(snap.tracking?'Czekam na dokładny sygnał GPS.':'Włącz GPS, żeby udostępnić pozycję podczas gry.');
+           else if(lost.length)issues.push('Brak dokładnego GPS · '+lost.map(p=>p.id===S.me?'Ty':p.name).join(', ')+'.');
+           if(hiding&&S.endgame&&S.motion==='moved')issues.unshift('GPS wykrył ruch podczas Endgame. Pozostań w bezpiecznym miejscu.');
+           const notice=issues.join(' ');
+           if($('fieldAlert').textContent!==notice)txt('fieldAlert',notice);
+           show('fieldAlert',!!notice);$('fieldAlert').dataset.mode=hiding&&S.endgame&&S.motion==='moved'?'stop':'unknown';
+           const box=$('seekerFixes');show('seekerFixes',!!seekers.length);
+           show('zoneKey',!!(hiding&&S.zone));
+           if(!seekers.length)return;
+           const key=JSON.stringify(seekers.map(p=>[p.id,p.name,p.avatar,p.frame,markerFor(p.id)]));
+           if(key!==liveRoster){
+            liveRoster=key;
+            const rows=seekers.map(p=>{
+             const row=button('',()=>focusRunner(p.id));row.className='runner-row';
+             row.style.setProperty('--pin',markerFor(p.id));
+             const bio=make('div','','runner-bio');bio.append(make('strong',p.name),make('small',''));
+             row.append(profileArt(p.avatar,p.frame),bio,make('span','','runner-gap'));
+             return row;
+            });
+            box.replaceChildren(make('h3',hiding?'Szukający':'Twoja drużyna'),...rows);
+           }
+           seekers.forEach((p,i)=>{
+            const row=box.children[i+1],l=remoteFix(p),d=zoneDistance(l);
+            const age=l?Math.floor((S.now-l.time+snap.syncAge)/1000):0;
+            row.disabled=!l;
+            row.children[1].children[1].textContent=l?'±'+Math.ceil(l.acc)+' m · '+(age?age+' s temu':'teraz'):
+              !validLink()?'Brak połączenia':p.gpsStatus==='weak'?'Za słaby GPS':p.gpsStatus==='stale'||p.loc?'Pozycja nieaktualna':'Brak GPS';
+            row.children[2].textContent=d||(l?'Pokaż':'—');
+            row.dataset.near=String(!!(d&&distance(S.zone,l)<=S.settings.radius+(S.endgameBuffer??50)));
+            row.setAttribute('aria-label',p.name+' · '+(l?'Pokaż na mapie. '+d:'Brak dokładnego GPS'));
+           });
+          }
+          function focusRunner(id){
+           const p=(S.players||[]).find(x=>x.id===id);
+           const l=p&&pinFix(p);if(!l)return;
+           center={lat:l.lat,lon:l.lon};zoom=Math.max(zoom,17);drawMap();
+           const pin=livePins.get(id);if(pin)$('livePins').append(pin.el);
+           $('map').scrollIntoView({block:'nearest'});
+          }
+          function fitRunners(){
+           initialFit=false;
+           const points=(S.players||[]).map(pinFix).filter(Boolean);
+           if(S.zone&&S.role==='hider'){
+            const pad=(S.settings.radius+(S.endgameBuffer??50))/111195;
+            for(const sign of [-1,1])points.push({lat:S.zone.lat+pad*sign,lon:S.zone.lon+sign*pad/Math.cos(S.zone.lat*Math.PI/180)});
+           }
+           if(!points.length){recenter();return;}
+           const m=$('map');
+           for(zoom=17;zoom>=10;zoom--){
+            const xs=points.map(p=>merc(p).x),ys=points.map(p=>merc(p).y);
+            const x1=Math.min(...xs),x2=Math.max(...xs),y1=Math.min(...ys),y2=Math.max(...ys);
+            center=inverse((x1+x2)/2,(y1+y2)/2-12);
+            if(zoom===10||(x2-x1<=m.clientWidth-128&&y2-y1<=m.clientHeight-136))break;
+           }
+           drawMap();
+          }
+          function drawRunners(w,h,left,top){
+           const view=[w,h,zoom,left,top].join('|');
+           const animate=lastViewport===view&&bunEnabled('map')&&liveVisible;
+           const present=new Set(),places=[];
+           for(const p of S.players||[]){
+            const l=pinFix(p);if(!l)continue;
+            const me=p.id===S.me,color=me?prefs.marker:markerFor(p.id);
+            const vector=merc(l),x=vector.x-left,y=vector.y-top;
+            if(!Number.isFinite(x+y)||x< -80||x>w+80||y< -80||y>h+80)continue;
+            present.add(p.id);
+            let pin=livePins.get(p.id);
+            if(!pin){
+             const el=make('div','','live-pin'),face=profileArt(p.avatar,p.frame);
+             const dot=make('div','','runner-dot'),halo=make('div','','runner-halo'),label=make('div','','runner-tag');
+             label.append(face,make('span',me?'Ty':p.name));
+             const line=make('div','','runner-stem');el.append(halo,line,dot,label);
+             $('livePins').append(el);
+             pin={el,label,halo,line};livePins.set(p.id,pin);
+            }
+            // The dot stays at the GPS coordinates. Spread only the portraits and names.
+            let dx=0,dy=-42;
+            for(let n=0;n<16;n++){
+             const off=[0,68,-68,136,-136,34,-34,102,-102][Math.floor(n/2)];
+             const a=Math.max(36,Math.min(w-36,x+off))-x,b=(n%2?1:-1)*(42+Math.floor(n/10)*64);
+             if(y+b<28||y+b>h-29||x+a<73&&y+b<165)continue;
+             if(places.every(q=>Math.abs(x+a-q.x)>64||Math.abs(y+b-q.y)>58)){dx=a;dy=b;break;}
+            }
+            places.push({x:x+dx,y:y+dy});
+            const duration=animate&&pin.last&&distance(pin.last,l)<120?'1250ms':'0ms';
+            pin.el.style.transitionDuration=duration;
+            pin.el.style.transform='translate3d('+x+'px,'+y+'px,0)';
+            pin.el.style.setProperty('--pin',color);
+            pin.label.style.transform='translate(-50%,-50%) translate('+dx+'px,'+dy+'px)';
+            pin.line.style.width=Math.hypot(dx,dy)+'px';pin.line.style.transform='rotate('+Math.atan2(dy,dx)+'rad)';
+            const radius=l.acc*256*2**zoom/(40075016.686*Math.cos(l.lat*Math.PI/180));
+            pin.halo.style.width=pin.halo.style.height=2*radius+'px';
+            pin.last=l;
+           }
+           for(const [id,pin] of livePins)if(!present.has(id)){pin.el.remove();livePins.delete(id);}
+           lastViewport=view;liveVisible=true;
+          }
+          '''),
+              (129251,129511,r''' const known=reliable&&S.proximityKnown===true&&(S.players||[]).filter(p=>p.role==='seeker').every(remoteFix), stop=active&&S.endgame;
+           const text=stop&&S.motion==='moved'?'⛔ ENDGAME — wykryto ruch. Zatrzymaj się w bezpiecznym miejscu.':stop?'⛔ ENDGAME — zatrzymaj się'+(!known?' · Brak pełnych danych GPS.':S.motion==='waiting'?' · Czekam na dokładniejszy pomiar.':''):known?'✓ Możesz się poruszać wewnątrz strefy.':'⚠ Niepewna pozycja szukających — poczekaj na GPS.';
+          '''),
+              (129936,130407," $('zoneKey').style.setProperty('--edge',stop?'#dc4050':'#e5a338');\n"),
+              (130497,130497,';liveStatus()'),
+              (133549,133550,'myFix()&&validLink()'),
+              (135491,135491,'initialFit=false;'),
+              (135506,135507,'0'),
+              (135559,135611,'initialFit=false;center=myFix()||S.zone||'),
+              (135745,135745,'initialFit=false;'),
+              (137235,137235," if(!history.length)return '';\n"),
+              (137940,137947,'{liveVisible=false;return;}if(initialFit&&(S.zone||(S.players||[]).some(pinFix))){fitRunners();return;}'),
+              (140170,140364,'dra'),
+              (140365,140379,'Runners('),
+              (140380,140748,',h,left,top);'),
+          ])
+          patch('android/app/src/main/java/pl/cityhunt/Core.java',
+            '6cfaf1483a0a7391c224cd99fd2c66c7407060b3a4fcc3568d298194a022a31d',
+            '622bec0616302bcd89897c72346bb2992b1a3a4c67b82f39ff6ddbff4c3fff4e',[
+              (860,860,r''' // Keep the CPU available only for the in-flight location request on a locked screen.
+           static PowerManager.WakeLock holdForSync(){
+            if(!tracking||appContext==null||!GpsPolicy.inRound(state.optString("phase")))return null;
+            try{
+             PowerManager pm=appContext.getSystemService(PowerManager.class);
+             if(pm==null||pm.isInteractive())return null;
+             PowerManager.WakeLock lock=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"BunSeek:LocationSync");
+             lock.acquire(15000L);return lock;
+            }catch(RuntimeException ignored){return null;}
+           }
+          '''),
+              (1090,1282,r'''  final PowerManager.WakeLock lock=holdForSync();
+            queue.execute(()->{boolean ok=false;try{if(token.equals(get("token"))&&!token.isEmpty())ok=request("sync",obj());else ok=true;}finally{syncGate.finish(SystemClock.elapsedRealtime(),ok);if(lock!=null)try{if(lock.isHeld())lock.release();}catch(RuntimeException ignored){}}});
+          '''),
+              (2431,2452,'sync'),
+              (2462,2462,'&&GpsPolicy.inRound(state.optString("phase"))'),
+              (3408,3550,r''' if(sync){connectionError=msg;sessionInvalid=status==404&&msg.equals("Pokój nie istnieje")||msg.equals("Nieprawidłowa sesja.");if(sessionInvalid){FieldNotice.clear(appContext);EndgameNotice.clear(appContext);}return false;}
+          '''),
+              (3836,3836,'FieldNotice.update(appContext,get("code"),state);'),
+              (4448,4448,'FieldNotice.clear(appContext);'),
+          ])
+          patch('android/app/src/main/java/pl/cityhunt/FieldNotice.java',
+            'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+            'ba940477e78c8226d6c16835ba37e2923f5273956ce3bae1502d80b53674ac79',[
+              (0,0,r'''package pl.cityhunt;
+
+          import android.app.Notification;
+          import android.app.NotificationChannel;
+          import android.app.NotificationManager;
+          import android.app.PendingIntent;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.os.Build;
+          import org.json.JSONArray;
+          import org.json.JSONObject;
+
+          /** One separate, private notification. Never replace the Endgame alert. */
+          final class FieldNotice {
+           private static final String CHANNEL="round_status";
+           private static final int ID=50;
+           private static String last="",room="";
+           private static long entered;
+           static synchronized void clear(Context c){
+            if(c==null)return;
+            try{c.getSystemService(NotificationManager.class).cancel(ID);}catch(Exception ignored){}
+            last="";room="";
+           }
+           static synchronized void update(Context c,String code,JSONObject s){
+            if(c==null)return;
+            try{
+             if(!Core.tracking||code.isEmpty()||!"search".equals(s.optString("phase"))){
+              if(!room.isEmpty())clear(c);
+              return;
+             }
+             long now=s.optLong("now");
+             String key=code+"|"+s.optString("me")+"|"+s.optLong("searchStart");
+             if(!key.equals(room)){clear(c);room=key;entered=now;}
+             boolean moved="hider".equals(s.optString("role"))&&s.optBoolean("endgame")&&"moved".equals(s.optString("motion"));
+             StringBuilder missing=new StringBuilder();
+             JSONArray people=s.optJSONArray("players");
+             if(people!=null&&now-entered>=20000)for(int i=0;i<people.length();i++){
+              JSONObject p=people.optJSONObject(i);
+              if(p==null||"ok".equals(p.optString("gpsStatus","ok")))continue;
+              if(missing.length()>0)missing.append(", ");
+              missing.append(p.optString("id").equals(s.optString("me"))?"Ty":p.optString("name"));
+             }
+             String marker=moved?"stop-"+s.optInt("endgameSerial"):missing.toString();
+             if(last.equals(marker))return;
+             NotificationManager nm=c.getSystemService(NotificationManager.class);
+             if(marker.isEmpty()){nm.cancel(ID);last="";return;}
+             if(Build.VERSION.SDK_INT>=33&&c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)return;
+             NotificationChannel ch=new NotificationChannel(CHANNEL,"BunSeek — GPS i ruch",NotificationManager.IMPORTANCE_DEFAULT);
+             nm.createNotificationChannel(ch);
+             if(!nm.areNotificationsEnabled()||nm.getNotificationChannel(CHANNEL).getImportance()==NotificationManager.IMPORTANCE_NONE)return;
+             PendingIntent open=PendingIntent.getActivity(c,ID,new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+             String title=moved?"Endgame — GPS wykrył ruch":"Brak dokładnego GPS";
+             String detail=moved?"Pozostań w bezpiecznym miejscu. Pomiar jest orientacyjny.":missing.toString();
+             Notification n=new Notification.Builder(c,CHANNEL).setSmallIcon(android.R.drawable.ic_menu_mylocation).setContentTitle(title).setContentText(detail).setStyle(new Notification.BigTextStyle().bigText(detail)).setContentIntent(open).setAutoCancel(true).setOnlyAlertOnce(!moved).setVisibility(Notification.VISIBILITY_PRIVATE).setTimeoutAfter(90000).build();
+             nm.notify(ID,n);last=marker;
+            }catch(Exception ignored){/* A disabled channel must not affect game sync. */}
+           }
+          }
+          '''),
+          ])
+
+          BUNSEEK_PY
+      - name: Apply BunSeek 0.5.0 - part 2
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'BUNSEEK_PY'
+          from pathlib import Path
+          import hashlib,json
+          def digest(text):
+              return hashlib.sha256(text.encode('utf-8')).hexdigest()
+          def patch(filename,base,updated,edits):
+              path=Path(filename)
+              current=path.read_text(encoding='utf-8') if path.exists() else ''
+              if digest(current)==updated:
+                  print(filename,'already at 0.5.0')
+                  return
+              if digest(current)!=base:
+                  raise SystemExit('Unexpected base for '+filename+' (expected 0.4.10). No changes pushed.')
+              for start,end,content in reversed(edits):
+                  current=current[:start]+content+current[end:]
+              if digest(current)!=updated:
+                  raise SystemExit('Failed to validate '+filename)
+              path.write_text(current,encoding='utf-8')
+              print(filename,'verified')
+          patch('android/app/src/main/java/pl/cityhunt/GpsPolicy.java',
+            'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+            '41f8aa88d39255dd008f740133c31053cfe8f5cecb9a623f69acff4c98a5eae8',[
+              (0,0,r'''package pl.cityhunt;
+
+          /** Location times use elapsed realtime. Never prefer a rough network fix over a usable GPS fix. */
+          final class GpsPolicy {
+           static boolean accept(long prev,float accuracy,long next,float nextAccuracy,long now){
+            if(next>now||now-next>20000||!Float.isFinite(nextAccuracy)||nextAccuracy<=0)return false;
+            if(prev<0)return true;
+            if(next<prev)return false;
+            if(next==prev)return nextAccuracy<accuracy;
+            if(now-prev>20000)return true;
+            if(accuracy<=25&&nextAccuracy>25)return false;
+            if(nextAccuracy<=25&&accuracy>25)return true;
+            return nextAccuracy<=accuracy+5||next-prev>=8000;
+           }
+           static boolean inRound(String phase){return "hide".equals(phase)||"search".equals(phase);}
+          }
+          '''),
+          ])
+          patch('android/app/src/main/java/pl/cityhunt/TrackingService.java',
+            '58f294e51393f262c6147fbcf25e01094551199045eb0f3a5ce7fa28dc9492de',
+            '8458e01c5802858f38b98a9258a9eb6d5a5a4886fb1e09396662057bf63ca060',[
+              (1447,1452,'GPS i synchron'),
+              (1459,1463,'d'),
+              (1464,1470,'iałają w tle'),
+              (2241,2595,r''' private void updateProviderStatus(){try{Core.gpsIssue=lm!=null&&(lm.isProviderEnabled(LocationManager.GPS_PROVIDER)||lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER))?"":"Lokalizacja systemowa wyłączona. Włącz ją w telefonie.";}catch(Exception e){Core.gpsIssue="Nie można sprawdzić ustawień GPS.";}if(!Core.gpsIssue.isEmpty()){Core.location=null;if(running)Core.scheduleSync(false);}}
+          '''),
+              (3170,3170,'Core.scheduleSync(false);'),
+              (3178,3178,'\n  '),
+              (3222,3237,'\n  if(GpsPolicy.accept(old==null?-1:old'),
+              (3263,3268,'/1000000L,old==null?0:old.getAccuracy(),l'),
+              (3294,3297,'/1000000L,'),
+              (3312,3341,',SystemClock.e'),
+              (3355,3377,'())){\n   Core.location=new Location(l);\n   if(GpsPolicy.in'),
+              (3378,3436,'ound(Core.state.optString("phase")))Core.scheduleSync(false);\n  }\n'),
+              (3527,3527,'FieldNotice.clear(this);\n  // No coordinates after stop. Let the server expire the last fix immediately if online.\n  if(GpsPolicy.inRound(Core.state.optString("phase")))Core.scheduleSync(true);\n  '),
+          ])
+          patch('server/game.mjs',
+            'ce800e951399944f1fd579ea3f46373fef670133b0b6eeed7c142ed9ba26fe53',
+            '7e508b271db425db999c0dfebd4fb2604c5ff59eb4440c9f8189d664e96b2ca8',[
+              (3002,3002,r'''// A private, per-hider reminder, never used for scoring or shared with opponents.
+          function gpsQuality(l,now){
+           if(!l)return 'missing';
+           if(now-l.time>20000)return 'stale';
+           return l.acc>25?'weak':'ok';
+          }
+          function checkMovement(s,p,now){
+           if(!s.endgame||s.phase!=='search'||!isHider(s,p))return;
+           const l=p.loc;
+           let m=p.motion;
+           if(!m||m.serial!==s.endgameSerial)m=p.motion={serial:s.endgameSerial,warning:false};
+           if(!fresh(l,now)||l.acc>15||l.time<s.stopAt){delete m.candidate;return;}
+           if(!m.anchor){m.anchor={...l};m.last=l.time;return;}
+           if(l.time<=m.last)return;
+           if(l.time-m.last>20000)delete m.candidate;
+           m.last=l.time;
+           const d=distance(m.anchor,l),margin=m.anchor.acc+l.acc;
+           if(d<=margin+8){
+            delete m.candidate;
+            if(d<=margin+4)m.warning=false;
+            return;
+           }
+           // Confirm with a second distinct observation. One jump or repeated old fixes do not qualify.
+           if(!m.candidate||l.time-m.candidate.time>20000){m.candidate={...l};return;}
+           if(l.time-m.candidate.time<4000)return;
+           if(distance(m.candidate,l)>8*(l.time-m.candidate.time)/1000+l.acc+m.candidate.acc){m.candidate={...l};return;}
+           m.warning=true;
+          }
+          '''),
+              (3486,3538,' if(changed){\n  s.endgameSerial=(s.endgameSerial||0)+1;\n  s.stopAt=active?now:0;\n  for(const p of s.players)delete p.motion;\n }\n'),
+              (6262,6262,"gpsStatus:s.phase==='search'?gpsQuality(x.loc,now):undefined,"),
+              (6879,6879,r'''motion:hiding&&s.phase==='search'&&s.endgame?(p.motion?.serial===s.endgameSerial&&p.motion.warning?'moved':!fresh(p.loc,now)||p.loc.acc>15||p.motion?.serial!==s.endgameSerial||!p.motion.anchor?'waiting':'watching'):undefined,'''),
+              (7355,7908,r'''function resetRound(s,now){s.lobbyClips=[];s.curseNotices=[];s.curseSerial=0;s.testQuestion=null;s.round++;s.phase='hide';s.hideUntil=now+s.settings.hide*60000;s.searchStart=0;s.searchEnd=0;s.zone=null;s.history=[];s.hand=[];s.offer=[];s.offerKeep=0;s.offerId=null;s.deck=s.settings.cardsV2?expandedDeck():deck();s.cardLocks={};s.cardChallenge=null;s.cardExtra=0;s.cardDelay=0;s.cardBank=0;s.found=[];s.confirmed=[];s.cooldown=0;s.curseUntil=0;s.thermo=null;s.endgame=false;s.endgameSerial=0;s.stopAt=0;s.proximityKnown=false;for(const p of s.players){p.loc=null;delete p.motion;}}
+          '''),
+              (9468,9479,'{p.loc=null;delete p.motion;}'),
+              (11474,11698,r'''if(action==='abort'){if(p.id!==s.host)fail('Tylko gospodarz.');if(s.phase==='finished')return p;s.aborted=true;s.phase='finished';s.zone=null;s.hand=[];s.offer=[];s.thermo=null;for(const x of s.players){x.loc=null;delete x.motion;}return p;}
+          '''),
+              (14075,14671,r'''if(action==='sync'){if(['hide','search'].includes(s.phase)&&b.loc){const l=b.loc;if([l.lat,l.lon,l.acc,l.age].every(Number.isFinite)&&Math.abs(l.lat)<=90&&Math.abs(l.lon)<=180&&l.acc>0&&l.acc<=1000&&l.age>=0&&l.age<=20000&&!l.mock){const next={lat:l.lat,lon:l.lon,acc:l.acc,time:now-l.age};const prev=p.loc;if(p.progress&&prev&&prev.acc<=25&&next.acc<=25){const dt=(next.time-prev.time)/1000,d=distance(prev,next);if(dt>0&&dt<=20&&d<=dt*8+prev.acc+next.acc)p.progress.meters+=Math.max(0,d-Math.max(prev.acc,next.acc));}p.loc=next;}else p.loc=null;}else p.loc=null;updateEndgame(s,now);checkMovement(s,p,now);return p;}
+          '''),
+          ])
+          patch('server/map-ui.test.mjs',
+            'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+            'eef126234937243ce49426e3ec8e6f75971763524d887b09bd9c55489246b5ea',[
+              (0,0,r'''import {test} from 'node:test';
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          import {runInNewContext} from 'node:vm';
+          import {newRoom,apply,publicView,tick,CENTER} from './game.mjs';
+          const html=readFileSync(new URL('../android/app/src/main/assets/index.html',import.meta.url),'utf8');
+          const js=html.match(/<script>([\s\S]*?)<\/script>/)[1];
+          const line=start=>js.split('\n').find(l=>l.startsWith(start));
+          class Node {
+           constructor(){this.style={setProperty(k,v){this[k]=v;}};this.dataset={};this.children=[];this.classList={toggle:(k,on)=>{this[k]=on;}};this.clientWidth=312;this.clientHeight=380;}
+           append(...nodes){for(const x of nodes){x.remove();this.children.push(x);x.parent=this;}}
+           remove(){if(this.parent)this.parent.children=this.parent.children.filter(x=>x!==this);this.parent=null;}
+           replaceChildren(...nodes){this.children=[];this.append(...nodes);}
+           setAttribute(k,v){this[k]=v;}
+           scrollIntoView(){}
+          }
+          function setup(){
+           const els={},getElementById=id=>els[id]??=new Node();
+           const document={getElementById,createElement:()=>new Node(),createElementNS:()=>new Node()};
+           const ctx={document,bunEnabled:()=>true,bunMask:()=>{},exclusionPath:()=>'',prefs:{marker:'#315566',players:{}}};
+           const code=['const $=','const time=','function make(','const colorOK=','const artWrap=','const catArt=','const cutePacks=','function markerFor(','const profileOptions=','function profileArt(','function merc(','function drawMap('].map(line).join('\n')+'\n'+js.slice(js.indexOf('let endgameSeen='),js.indexOf('function update(raw)'));
+           runInNewContext(code,ctx);
+           const s=newRoom('Hider',0,{capacity:3}),a=s.players[0];
+           const b=apply(s,null,'join',{name:'B',profileLink:{id:'b',avatar:'cat',frame:'plain'}},0);
+           const c=apply(s,null,'join',{name:'C'},0);
+           apply(s,a.token,'start',{hide:1,limit:10,radius:150},0);
+           function fix(p,m,t){apply(s,p.token,'sync',{loc:{...CENTER,lat:CENTER.lat+m/111195,acc:5,age:0}},60000+t);}
+           fix(a,0,-58000);apply(s,a.token,'zone',{},3000);tick(s,60000);
+           fix(b,180,0);fix(c,400,0);fix(a,0,0);
+           function render(who,t,age=0){
+            ctx.data={code:'TEST',state:publicView(s,who,60000+t),syncAge:age,tracking:true,gps:{...who.loc,age:0}};
+            runInNewContext('snap=data;S=snap.state;liveStatus();endgameDraw();drawMap()',ctx);
+           }
+           return {els,ctx,a,b,c,s,render,fix,read:expr=>runInNewContext(expr,ctx)};
+          }
+          test('real map functions use existing profile art, distance to edge and persistent pins',()=>{
+           const {els,a,b,fix,render,read}=setup();render(a,0);
+           assert.equal(els.livePins.children.length,3);
+           const pin=read("livePins.get(S.players[1].id)");
+           assert.equal(pin.label.children[0].dataset.avatar,'cat');
+           assert.match(pin.label.children[0].innerHTML,/<svg/);
+           assert.equal(els.seekerFixes.children[1].children[2].textContent,'30 m do strefy');
+           const start=pin.el.style.transform;
+           fix(b,140,4000);render(a,4000);
+           assert.equal(pin,read("livePins.get(S.players[1].id)"));assert.notEqual(pin.el.style.transform,start);
+           assert.equal(pin.el.style.transitionDuration,'1250ms');
+           assert.equal(els.seekerFixes.children[1].children[2].textContent,'W strefie');
+           els.seekerFixes.children[1].onclick();assert.equal(pin.el.style.transitionDuration,'0ms');
+           read('fitRunners()');assert.equal(els.livePins.children.length,3);
+          });
+          test('seekers see their team, no private distance, no old markers when GPS expires',()=>{
+           const {els,b,render,read}=setup();render(b,0);
+           assert.equal(els.livePins.children.length,2);
+           assert.equal(els.zoneKey.hidden,true);
+           assert.equal(read('zoneDistance(S.players[2].loc)'),'');
+           assert.equal(els.seekerFixes.children[1].children[2].textContent,'Pokaż');
+           render(b,0,21000);assert.equal(els.livePins.children.length,1);
+           assert.match(els.fieldAlert.textContent,/serwera/);
+           assert.equal(els.seekerFixes.children[1].disabled,true);
+          });
+          test('GPS warning clears when recovered; movement warning visible only to corresponding hider',()=>{
+           const {els,a,b,c,s,fix,render}=setup();
+           apply(s,c.token,'sync',{},61000);render(a,1000);assert.match(els.fieldAlert.textContent,/C/);
+           fix(c,400,2000);render(a,2000);assert.equal(els.fieldAlert.hidden,true);
+           fix(a,45,3000);fix(a,46,8500);render(a,8500);assert.match(els.fieldAlert.textContent,/ruch/);
+           render(b,8500);assert.equal(els.fieldAlert.hidden,true);
+          });
+          '''),
+          ])
+          patch('server/tracking.test.mjs',
+            'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+            '5331ac305d4539cf9c08352eaa630ea6bde329061b419898753331c323245b89',[
+              (0,0,r'''import {test} from 'node:test';
+          import assert from 'node:assert/strict';
+          import {newRoom,apply,publicView,CENTER,tick} from './game.mjs';
+          function setup(){
+           const s=newRoom('H1',100000,{capacity:4,mode:'teams'}),a=s.players[0];
+           for(const name of ['H2','B','C'])apply(s,null,'join',{name},100000);
+           const [,h,b,c]=s.players;
+           apply(s,a.token,'team',{id:h.id,team:'A'},100000);
+           apply(s,a.token,'start',{hide:1,limit:10,radius:150},100000);
+           const gps=(p,m,t,extra={})=>apply(s,p.token,'sync',{loc:{...CENTER,lat:CENTER.lat+m/111195,acc:5,age:0,...extra}},160000+t);
+           const view=(p,t)=>JSON.parse(JSON.stringify(publicView(s,p,160000+t)));
+           gps(a,0,-58000);apply(s,a.token,'zone',{},103000);
+           tick(s,160000);gps(c,400,0);gps(b,195,0);gps(a,0,100);gps(h,20,100);
+           return {s,a,h,b,c,gps,view};
+          }
+          test('movement is confirmed by two distinct precise fixes and private to each hider',()=>{
+           const {s,a,h,b,gps,view}=setup();
+           assert.equal(view(a,100).motion,'watching');
+           gps(a,35,5000);assert.equal(view(a,5000).motion,'watching');
+           gps(a,35,9000,{age:4000});assert.equal(view(a,9000).motion,'watching');
+           gps(a,36,9500);assert.equal(view(a,9500).motion,'moved');
+           assert.equal(view(h,9500).motion,'watching');
+           const u=view(b,9500);assert.equal(u.motion,undefined);assert.equal(u.zone,null);
+           assert.equal(u.players[0].loc,null);assert.equal(u.players[0].gpsStatus,'ok');
+           assert.ok(!JSON.stringify(u).includes('anchor'));assert.ok(!JSON.stringify(u).includes('candidate'));
+           assert.equal(s.scores.length,0);assert.equal(s.phase,'search');
+           gps(a,2,13000);assert.equal(view(a,13000).motion,'watching');
+          });
+          test('drift, weak fixes, a single jump, and simulated readings cannot confirm movement',()=>{
+           const {a,gps,view}=setup();
+           gps(a,17,4100);gps(a,15,8200);gps(a,50,12300);gps(a,0,16400);
+           assert.equal(view(a,16400).motion,'watching');
+           gps(a,30,21000,{acc:19});assert.equal(view(a,21000).motion,'waiting');
+           gps(a,40,26000,{mock:true});assert.equal(view(a,26000).motion,'waiting');
+           gps(a,30,31000);assert.equal(view(a,31000).motion,'watching');
+          });
+          test('loss of GPS keeps stop active, release and new stop reset reference, end clears all',()=>{
+           const {s,a,h,b,c,gps,view}=setup();
+           gps(a,44,4100);gps(a,45,8300);assert.equal(view(a,8300).motion,'moved');
+           gps(b,400,24000);assert.equal(view(a,24000).endgame,true);
+           assert.equal(view(a,24000).players[3].gpsStatus,'stale');
+           gps(c,350,24001);assert.equal(view(a,24001).endgame,false);
+           assert.equal(view(a,24001).motion,undefined);assert.equal(a.motion,undefined);
+           gps(b,0,25000);gps(a,80,25100,{age:2000});assert.equal(view(a,25100).motion,'waiting');
+           gps(a,80,25500);assert.equal(view(a,25500).motion,'watching');
+           apply(s,a.token,'abort',{},186000);
+           assert.ok(s.players.every(x=>!x.loc&&!x.motion));assert.equal(view(h,26000).players[0].gpsStatus,undefined);
+          });
+          test('status reports missing, weak, fresh, expired and restored GPS without sharing hider locations',()=>{
+           const {s,a,b,c,gps,view}=setup();
+           const status=t=>view(b,t).players[0].gpsStatus;
+           apply(s,a.token,'sync',{},160500);assert.equal(status(500),'missing');
+           gps(a,0,1000,{acc:26});assert.equal(status(1000),'weak');
+           gps(a,0,1500);assert.equal(status(21500),'ok');assert.equal(status(21501),'stale');
+           gps(a,0,22000);assert.equal(status(22000),'ok');assert.equal(view(b,22000).players[0].loc,null);
+           gps(c,350,23000,{acc:26});assert.equal(view(a,23000).players[3].loc,null);
+          });
+          test('worker integration: practice mode, endgame alert, movement and GPS recovery after lost sync',async()=>{
+           const {default:worker,GameRoom}=await import('./worker.mjs');
+           const rooms=new Map();
+           const env={ROOMS:{idFromName:c=>c,get(c){
+            if(!rooms.has(c)){
+             const memory=new Map();
+             const storage={get:async k=>structuredClone(memory.get(k)),put:async(k,v)=>memory.set(k,structuredClone(v)),setAlarm:async()=>{}};
+             rooms.set(c,new GameRoom({blockConcurrencyWhile:f=>f(),storage},env));
+            }
+            return {fetch:(u,init)=>rooms.get(c).fetch(new Request(u,init))};
+           }}};
+           async function post(path,payload){
+            const res=await worker.fetch(new Request('https://test.invalid'+path,{method:'POST',body:JSON.stringify(payload)}),env);
+            const data=await res.json();assert.equal(res.status,200,data.error);return data;
+           }
+           let t=1000000;const saved=Date.now;Date.now=()=>t;
+           try{
+            const a=await post('/create',{name:'H',capacity:2});
+            const b=await post('/room',{name:'B',action:'join',code:a.code});
+            const act=async(p,action,other={})=>(await post('/room',{code:a.code,token:p.token,action,...other})).state;
+            const sync=(p,m)=>act(p,'sync',m==null?{}:{loc:{...CENTER,lat:CENTER.lat+m/111195,acc:5,age:0}});
+            await act(a,'start',{practice:true,radius:150});
+            await sync(a,0);await act(a,'zone');await sync(b,180);
+            let u=await sync(a,0);assert.ok(u.endgame);assert.equal(u.motion,'watching');
+            t+=5000;await sync(a,45);t+=5000;u=await sync(a,46);assert.equal(u.motion,'moved');
+            const v=await sync(b,null);assert.equal(v.zone,null);assert.equal(v.motion,undefined);assert.equal(v.players[0].loc,null);
+            u=await sync(a,46);assert.equal(u.players[1].gpsStatus,'missing');assert.equal(u.endgame,true);
+            await sync(b,300);u=await sync(a,46);assert.equal(u.endgame,false);assert.equal(u.motion,undefined);
+           }finally{Date.now=saved;}
+          });
+          '''),
+          ])
+          patch('server/worker.mjs',
+            '548f7586c6d9af660a1e962e83d328f7b3f2745d704868ba1f6f2a7dfe7fa1ff',
+            '425db8d2621cfac58fe34fcad9bee13a55f9c1f216e2db968e303589075d7453',[
+              (576,1145,r'''export default {async fetch(req,env){const url=new URL(req.url);if(req.method==='GET'&&url.pathname==='/')return json({service:'BunSeek',version:'0.5.0'});if(req.method!=='POST')return json({error:'POST required'},405);if(Number(req.headers.get('content-length')||0)>10000)return json({error:'Too large'},413);let b;try{const raw=await req.text();if(raw.length>10000)return json({error:'Too large'},413);b=JSON.parse(raw);}catch{return json({error:'Nieprawidłowy JSON'},400);}if(!b||typeof b!=='object'||Array.isArray(b))return json({error:'Nieprawidłowe dane'},400);
+          '''),
+          ])
+
+          BUNSEEK_PY
+      - name: Verify game, profiles, cards, investigation, and UI syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test server/*.test.mjs
+          node --check server/worker.mjs
+          node --check server/profile.mjs
+          node --check server/cards.mjs
+          node --check server/investigation.mjs
+          python3 - <<'PY'
+          from pathlib import Path
+          import re,xml.etree.ElementTree as ET
+          s=Path('android/app/src/main/assets/index.html').read_text()
+          Path('/tmp/bunseek-ui.js').write_text(re.search(r'<script>(.*?)</script>',s,re.S)[1])
+          ET.parse('android/app/src/main/AndroidManifest.xml')
+          PY
+          node --check /tmp/bunseek-ui.js
+          git diff --check
+          git add android/app/build.gradle android/app/src/main/AndroidManifest.xml android/app/src/main/assets/index.html android/app/src/main/java/pl/cityhunt/Core.java android/app/src/main/java/pl/cityhunt/FieldNotice.java android/app/src/main/java/pl/cityhunt/GpsPolicy.java android/app/src/main/java/pl/cityhunt/TrackingService.java server/game.mjs server/map-ui.test.mjs server/tracking.test.mjs server/worker.mjs
+          git diff --cached --check
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Test Android GPS selection and synchronization timing
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/gps-test"
+          cat > "$RUNNER_TEMP/GpsTest.java" <<'JAVA'
+          package pl.cityhunt;
+          class GpsTest{
+           public static void main(String[] args){
+            assert GpsPolicy.accept(-1,0,10000,5,10000);
+            assert !GpsPolicy.accept(10000,5,20000,100,20000);
+            assert GpsPolicy.accept(10000,5,31000,100,31000);
+            assert !GpsPolicy.accept(10000,8,9000,3,11111);
+            assert !GpsPolicy.accept(10000,8,20000,5,40001);
+            assert GpsPolicy.accept(11000,55,12000,8,12340);
+            assert !GpsPolicy.accept(-1,0,2000,0,2100);
+            assert !GpsPolicy.accept(-1,0,1000,Float.NaN,2000);
+            assert !GpsPolicy.inRound("lobby")&&!GpsPolicy.inRound("finished")&&GpsPolicy.inRound("hide")&&GpsPolicy.inRound("search");
+            SyncGate gate=new SyncGate();assert gate.acquire(0,false)&&!gate.acquire(1000,true);
+            gate.finish(1000,true);assert !gate.acquire(2000,false);assert gate.acquire(5000,false);
+            gate.finish(5010,false);assert !gate.acquire(6000,false);assert gate.acquire(9010,false);
+            System.out.println("GPS selection and sync throttling OK");
+           }
+          }
+          JAVA
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/gps-test" android/app/src/main/java/pl/cityhunt/{GpsPolicy,SyncGate}.java "$RUNNER_TEMP/GpsTest.java"
+          java -ea -cp "$RUNNER_TEMP/gps-test" pl.cityhunt.GpsTest
+      - name: Compile Android before deploying
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          gradle -p android --no-daemon :app:assembleDebug
+          git diff --cached --check
+      - name: Deploy compatible Cloudflare Worker
+        working-directory: server
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA" || { echo "main changed. Run again from main."; exit 1; }
+          npm install --no-package-lock
+          npx wrangler deploy
+      - name: Verify live profile endpoint with propagation retries
+        timeout-minutes: 8
+        env:
+          SERVER: ${{ vars.CITYHUNT_SERVER }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {setTimeout as delay} from 'node:timers/promises';
+          const base=process.env.SERVER;
+          assert.match(base,/^https:\/\/[A-Za-z0-9.-]+$/);
+          const headers={'Cache-Control':'no-cache, no-store, max-age=0','Pragma':'no-cache'};
+          async function check(attempt){
+            const suffix='?verify='+Date.now()+'-'+attempt;
+            const service=await fetch(base+'/'+suffix,{headers,cache:'no-store',signal:AbortSignal.timeout(8000)});
+            assert.equal(service.status,200,'Worker HTTP status');
+            const info=await service.json();
+            assert.equal(info.version,'0.5.0','Worker version not propagated yet');
+            const denied=await fetch(base+'/profile'+suffix,{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({op:'get',key:'invalid'}),signal:AbortSignal.timeout(8000)});
+            assert.equal(denied.status,400,'Invalid credential must be rejected');
+            assert.match((await denied.json()).error,/odzyskiwania/);
+          }
+          let last;
+          for(let attempt=1;attempt<=24;attempt++){
+            try{
+              await check(attempt);
+              last=null;
+              console.log('Live Worker and profile endpoint verified on attempt '+attempt+'.');
+              break;
+            }catch(e){
+              last=e;
+              console.log('Attempt '+attempt+'/24: '+e.message);
+              if(attempt<24)await delay(10000);
+            }
+          }
+          if(last)throw new Error('Worker verification failed after propagation retries: '+last.message);
+          JS
+      - name: Verify live lobby synchronization
+        timeout-minutes: 2
+        env:
+          SERVER: ${{ vars.CITYHUNT_SERVER }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const base=process.env.SERVER;
+          const post=async(path,b)=>{
+            const r=await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b),signal:AbortSignal.timeout(10000)});
+            assert.equal(r.status,200);const data=await r.json();assert.ok(!data.error,data.error);return data;
+          };
+          let host,guest,solo;
+          try{
+            host=await post('/create',{name:'BunSeek test',capacity:2});
+            guest=await post('/room',{action:'join',code:host.code,name:'yUtO'});
+            assert.equal(guest.state.players[1].name,'yUtO');
+            assert.equal(guest.state.lobbyClips.length,1);
+            const view=await post('/room',{action:'sync',code:host.code,token:host.token});
+            assert.deepEqual(view.state.lobbyClips,guest.state.lobbyClips);
+            solo=await post('/create',{name:'Yuto',capacity:2});
+            assert.equal(solo.state.lobbyClips.length,1);
+            console.log('Live lobby event verified for host creation, joining player, and existing players.');
+          }finally{
+            for(const p of [guest,host,solo])if(p)try{await post('/room',{action:'leave',code:p.code,token:p.token});}catch{}
+          }
+          JS
+      - name: Commit and launch signed APK release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if ! git diff --cached --quiet; then
+            git commit -m 'BunSeek 0.5.0'
+            git push origin HEAD:main
+          fi
+          gh workflow run release.yml --ref main
