@@ -137,14 +137,39 @@ html,body,button,a,[role=button],svg{-webkit-tap-highlight-color:transparent}
 @media(prefers-reduced-motion:reduce){.endgame-sheet{animation:none}}
 .seeker-fix{display:flex;align-items:center;gap:8px;padding:6px 0;font-size:13px}.seeker-fix span:first-child{width:12px;height:12px;flex:none;border-radius:50%;border:1px solid currentColor}.seeker-fix small{margin-left:auto;text-align:right}
 
+#livePins{position:absolute;inset:0;pointer-events:none;z-index:2;overflow:hidden}
+.live-pin{position:absolute;left:0;top:0;width:0;height:0;transition-property:transform;transition-timing-function:linear}
+.runner-dot,.runner-stem,.runner-halo,.runner-tag{position:absolute;left:0;top:0}
+.runner-dot,.runner-halo{border-radius:50%;transform:translate(-50%,-50%);background:var(--pin)}
+.runner-dot{width:12px;height:12px;border:2px solid #fff;box-shadow:0 1px 5px #17233288}
+.runner-halo{opacity:.23;outline:1px solid var(--pin)}
+.runner-stem{height:2px;background:var(--pin);transform-origin:left center}
+.runner-tag{display:grid;place-items:center;gap:2px;filter:drop-shadow(0 1px 2px #17233255)}
+.runner-tag .profile-avatar,.runner-row .profile-avatar{width:34px;height:34px;margin:0;border:2px solid var(--pin);background:#fffaf4;box-shadow:0 0 0 2px white}
+.runner-tag .profile-avatar svg{position:static;width:88%;height:88%}
+.runner-tag span{font-size:11px;line-height:15px;max-width:65px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:6px;background:#1a2131;color:white;padding:1px 6px;font-weight:700}
+.runner-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;gap:8px}
+.runner-head h2{margin:0}.runner-head button{font-size:13px;padding:8px 12px;min-height:40px}
+#seekerFixes h3{margin:16px 0 5px;font-size:16px}
+#seekerFixes .runner-row{display:flex;align-items:center;text-align:left;width:100%;padding:11px 3px;gap:11px;border:0;border-radius:0;border-top:1px solid var(--line);background:transparent;color:var(--ink);box-shadow:none}
+#seekerFixes .runner-row:disabled{opacity:1}
+.runner-bio{display:grid;flex:1;min-width:0;gap:2px}.runner-bio strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
+.runner-bio small{font-size:12px;color:var(--muted);font-weight:500;line-height:1.35}
+.runner-gap{max-width:38%;font-size:12px;line-height:1.3;text-align:right;font-weight:750;font-variant-numeric:tabular-nums}
+.runner-row[data-near=true] .runner-gap{background:#ffe0e4;color:#8f1935;padding:6px 8px;border-radius:9px}
+#zoneKey{margin-top:8px;font-size:12px;display:flex;gap:14px;flex-wrap:wrap}
+#zoneKey span:before{content:"";display:inline-block;width:10px;height:10px;border:2px solid #16a34a;border-radius:50%;margin-right:5px;vertical-align:-2px}
+#zoneKey span+span:before{border-color:var(--edge,#e5a338)}
+#fieldAlert{font-size:14px;overflow-wrap:anywhere;line-height:1.4}
 </style></head><body>
 <div class="brand"><div class="mark app-mascot" id="appMascot" aria-hidden="true"></div><div><h1>BunSeek</h1><div class="muted">SĘPÓLNO KRAJEŃSKIE · PILOT</div></div><div id="brandCute" class="cute-art" aria-hidden="true"></div></div>
 <div id="connectionBox" class="connection-box hidden" data-state="waiting"><div class="connection-row"><span class="connection-dot" aria-hidden="true"></span><strong id="connectionTitle" role="status">Łączenie…</strong><button onclick="Native.syncNow()" id="syncNow">Odśwież</button></div><small id="connectionDetails"></small><small id="actionProgress" class="hidden">Wysyłanie polecenia…</small></div>
+<div id="fieldAlert" class="endgame-bar hidden" data-mode="unknown" role="status"></div>
 <div id="error" class="panel warning hidden"><span id="errText"></span> <button onclick="Native.dismiss()">OK</button></div>
 <div class="panel" id="updatePanel" data-page="settings"><button style="width:100%" onclick="Native.checkUpdates()">Sprawdź aktualizacje</button><small>Instalacja jest dostępna poza aktywną rundą.</small></div>
 <div class="hero" id="hero" data-page="play"><div class="hero-copy"><div class="eyebrow">Gra terenowa / Sępólno</div><h2>Miłego polowania!</h2><p>Utwórz pokój lub dołącz do znajomych.</p></div><div id="heroCute" class="cute-art" aria-hidden="true"></div></div><section id="entry" class="panel" data-page="play"><h2>Dołącz do rozgrywki</h2><label>Adres serwera HTTPS (wszyscy ten sam)</label><input id="url" placeholder="https://city-hunt-…workers.dev" autocapitalize="none"><label for="name">Nick w pokoju</label><input id="name" maxlength="24" placeholder="Pseudonim"><small>Jeśli masz profil, puste pole użyje jego nazwy. Wpisany nick obowiązuje tylko w pokoju.</small><label>Liczba graczy</label><select id="capacity" style="width:100%;margin:5px 0 10px"><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select><label>Tryb gry</label><select id="mode" style="width:100%;margin:5px 0 10px"><option value="teams">Drużyny – zamiana po rundzie</option><option value="solo">Każdy chowa się osobno</option></select><button class="primary" style="width:100%" onclick="enter(true)">Utwórz pokój</button><p>lub wpisz kod otrzymany od gospodarza</p><input id="codeInput" maxlength="20" autocapitalize="characters" autocomplete="off" placeholder="Kod 8 znaków"><button style="width:100%" onclick="enter(false)">Dołącz do pokoju</button><p>Poczekalnia synchronizuje się bez GPS. Po włączeniu śledzenia GPS jest przesyłany tylko podczas aktywnej rundy. Uczestnicy muszą wyrazić zgodę. Dane pokoju są usuwane po 24 godzinach.</p></section>
 <section id="game" class="hidden"><div class="panel" data-page="play"><div class="row room-heading"><div><div class="muted">KOD POKOJU</div><strong id="roomCode"></strong><button style="width:100%;margin-top:8px" onclick="Native.copyCode()">Kopiuj kod pokoju</button><div class="muted" id="roomServer" style="overflow-wrap:anywhere"></div></div><div id="phase" class="chip"></div></div><div id="lobbyRole" class="lobby-role hidden" data-role="unknown" aria-live="polite"><div class="lobby-role-art" id="lobbyRoleArt" aria-hidden="true"></div><div class="lobby-role-copy"><div class="lobby-role-eyebrow">TWOJA ROLA · RUNDA 1</div><div class="lobby-role-name" id="lobbyRoleName">Oczekiwanie…</div><div class="lobby-role-note" id="lobbyRoleNote"></div></div><div id="lobbyRoleGroups" class="lobby-role-teams"></div></div><div id="role" class="muted" style="margin-top:12px"></div><div id="timer" class="timer"></div><div id="status"></div><div id="endgamePlay" class="endgame-bar hidden" role="status"></div><button id="finalOpenPlay" class="primary hidden" style="width:100%;margin-top:8px" onclick="finalOpen(false)">Zobacz wyniki końcowe</button><button id="newCardNotice" class="primary hidden" onclick="goPage('cards')">♡ Nowe karty — otwórz talię</button><p id="cardEffectStatus" class="settingsnote" aria-live="polite"></p><div class="row" style="margin-top:12px"><button class="blue" onclick="Native.track()">Włącz GPS / synchronizację</button><button onclick="Native.stop()">Stop GPS</button></div><p id="gps"></p></div>
-<div id="mapPanel" class="panel hidden" data-page="map"><h2>Mapa gry</h2><div id="endgameMap" class="endgame-bar hidden" role="status"></div><div id="map" class="map"><div id="tiles"></div><svg id="overlay" xmlns="http://www.w3.org/2000/svg"></svg><div class="maptools"><button onclick="zoomBy(1)">+</button><button onclick="zoomBy(-1)">−</button><button onclick="recenter()">⌖</button></div><div class="attribution">© OpenStreetMap contributors</div></div><p class="muted">Czerwony: wykluczony obszar środka strefy, z marginesem GPS. Okrąg 2 km to granica pilotażowa.</p><small>Mapa: openstreetmap.org/copyright</small><div id="seekerFixes" class="hidden"></div></div>
+<div id="mapPanel" class="panel hidden" data-page="map"><div class="runner-head"><h2>Mapa gry</h2><button onclick="fitRunners()">Pokaż wszystkich</button></div><div id="endgameMap" class="endgame-bar hidden" role="status"></div><div id="map" class="map"><div id="tiles"></div><svg id="overlay" xmlns="http://www.w3.org/2000/svg"></svg><div id="livePins" aria-hidden="true"></div><div class="maptools"><button onclick="zoomBy(1)">+</button><button onclick="zoomBy(-1)">−</button><button aria-label="Wyśrodkuj na mojej pozycji" onclick="recenter()">⌖</button></div><div class="attribution">© OpenStreetMap contributors</div></div><div id="zoneKey" class="hidden"><span>Strefa</span><span>Endgame +50 m</span></div><div id="seekerFixes" class="hidden"></div><p class="muted">Czerwony: wykluczony obszar środka strefy, z marginesem GPS. Okrąg 2 km to granica pilotażowa.</p><small>Mapa: openstreetmap.org/copyright</small></div>
 <div id="teams" class="panel hidden" data-page="play"><h2>Przydziel drużyny</h2><p>Tylko gospodarz może zmieniać role. Po pierwszej rundzie drużyny zamienią się rolami.</p><div id="teamAdmin"></div></div><div id="testPanel" class="panel hidden" data-page="play"><h2>Pytanie testowe</h2><p>Test komunikacji bez GPS, kart i wpływu na wynik gry.</p><p id="testStatus" aria-live="polite"></p><button id="testAsk" class="blue hidden" onclick="send('testAsk')">Wyślij pytanie testowe</button><div id="testReply" class="row hidden"><button onclick="replyTest(true)">Tak</button><button onclick="replyTest(false)">Nie</button></div></div><div id="lobby" class="panel hidden" data-page="play"><h2>Ustawienia rundy</h2><p class="settingsnote">Nowe kategorie pytań i dobór 4 → 2 działają, jeśli wszyscy dołączyli w wersji 0.4.1+. Przy starszych klientach pozostaje poprzedni zestaw zasad.</p><div class="row settings"><div><label>Ukrycie (min)</label><input id="hide" type="number" min="1" max="60" value="25"></div><div><label>Szukanie (min)</label><input id="limit" type="number" min="5" max="240" value="120"></div><div><label>Strefa (m)</label><input id="radius" type="number" min="50" max="400" value="150"></div></div><label style="display:flex;align-items:center;gap:8px;margin:12px 0"><input id="practice" type="checkbox" style="width:auto;margin:0"> Tryb próbny (karty, bez zwykłego cooldownu i XP; start po zapisaniu strefy; wszyscy 0.4.2+)</label><button class="primary" style="width:100%" onclick="send('start',{hide:+val('hide'),limit:+val('limit'),radius:+val('radius'),practice:$('practice').checked,cardsV2:true,investigationV1:true,practiceCardsV1:true,locationsV2:true})" id="startGame">Start</button></div>
 <div id="hidePanel" class="panel hidden" data-page="actions"><h2>Strefa ukrycia</h2><p id="zoneText"></p><button class="primary" onclick="send('zone')">Zatwierdź aktualną pozycję</button></div>
 <div id="seekPanel" class="panel hidden" data-page="actions"><h2>Centrum śledztwa</h2><div id="investigationHead" class="inv-summary"></div><div id="practiceTools" class="hidden"><p class="green">TRYB PRÓBNY — bez XP. Przy zgodnych klientach karty są aktywne, brak zwykłego cooldownu; klątwy działają.</p><button onclick="send('practiceReset')">Wyczyść obszary testowe</button></div><p id="cooldown"></p><p id="cardActionStatus" class="settingsnote"></p><div id="cardChallengePanel" class="hidden"><h3 id="cardChallengeTitle"></h3><p id="cardChallengeTime"></p><div id="cardChallengePrompt"></div><div id="cardChallengeChoices"></div><p class="settingsnote">Rozwiązuj tylko na postoju w bezpiecznym miejscu.</p></div><div id="invLegacy"><div class="row"><select id="rad"><option>100</option><option>250</option><option selected>500</option><option>750</option><option>1000</option><option>1500</option></select><button onclick="send('radar',{radius:+val('rad')})">Radar (m)</button></div><div class="row" style="margin-top:8px"><select id="dir"><option value="north">Północ</option><option value="south">Południe</option><option value="east">Wschód</option><option value="west">Zachód</option></select><button onclick="send('direction',{dir:val('dir')})">Zapytaj o kierunek</button></div><div class="row" style="margin-top:8px"><button onclick="send('thermoStart')">Start termometru</button><button onclick="send('thermoEnd')">Zakończ (200 m)</button><button onclick="send('thermoCancel')">Anuluj</button></div></div><div id="invModern" class="hidden"><div id="invCategories" class="inv-cats"></div><div id="invDetail" class="inv-detail"></div><p class="settingsnote">Punkty są jawne i stałe. Odległość w linii prostej od zapisanej strefy, nie od bieżącego GPS chowającego. Odpowiedź niepewna nie zużywa pytania.</p><div id="invRecent"></div></div><p id="thermoText"></p><button class="primary" onclick="send('found')">Znalazłem chowającego</button></div>
@@ -334,7 +359,7 @@ function drawProfilePlayers(){const list=$('players');list.replaceChildren();for
 const navItems=[['play','Gra','<path d="M3 10 12 3l9 7v11H3Z"/><path d="M9 21v-7h6v7"/>'],['map','Mapa','<path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2Z M9 3v16 M15 5v16"/>'],['cards','Karty','<rect x="5" y="3" width="14" height="18" rx="3"/><path d="m12 8 3 4-3 4-3-4Z"/>'],['actions','Akcje','<circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 3c-1 .6-1 1-1 2 M12 17h.01"/>'],['players','Gracze','<circle cx="9" cy="8" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3 M16 5a3 3 0 0 1 0 6 M17 15a5 5 0 0 1 4 5"/>'],['profile','Profil','<circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/>'],['settings','Ustawienia','<path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2" fill="var(--surface)"/><circle cx="15" cy="12" r="2" fill="var(--surface)"/><circle cx="10" cy="18" r="2" fill="var(--surface)"/>']];
 function syncNav(){let room=!!snap.code,active=['hide','search'].includes(S.phase),cards=S.phase==='search'&&S.role==='hider',actions=S.phase==='search'&&!cards||S.phase==='hide'&&S.role==='hider';$('historyPanel').dataset.page=cards?'cards':'actions';let allowed=p=>p==='profile'||p==='settings'||p==='play'||room&&(p==='players'||active&&p==='map'||cards&&p==='cards'||actions&&p==='actions');if(!allowed(page))page='play';for(let b of $('bottomNav').children){let p=b.dataset.pageNav;b.classList.toggle('hidden',!allowed(p)||(prefs.layout==='classic'&&p!=='play'&&p!=='settings'&&p!=='profile'&&p!=='cards'));b.setAttribute('aria-current',p===page?'page':'false');}for(let e of document.querySelectorAll('[data-page]')){let p=e.dataset.page;e.classList.toggle('tab-off',p!==page&&!(prefs.layout==='classic'&&page==='play'&&p!=='settings'&&p!=='profile'&&p!=='cards'));}if(room)$('hero').classList.add('tab-off');if(page==='settings')drawPlayerColors();}
 function goPage(p){let changed=page!==p;page=p;syncNav();window.scrollTo(0,0);if(changed)animatePage();cardEnter();if(changed&&p==='profile')profileRefresh();if(p==='map'&&['hide','search'].includes(S.phase))requestAnimationFrame(drawMap);}
-function initAppearance(){initCute();initEffects();bunInit();for(let [key,p] of Object.entries(palettes)){let b=button(p.label,()=>chooseTheme(key));b.className='themechoice';b.dataset.theme=key;let sw=make('div','','swatches');for(let c of [p.bg,p.surface,p.accent,p.ink]){let dot=make('span','');dot.style.background=c;sw.append(dot);}b.prepend(sw);$('themeGrid').append(b);}for(let [key,name] of Object.entries(colorFields)){let row=make('label','','colorrow');row.append(make('span',name));let c=document.createElement('input');c.type='color';c.id='color-'+key;c.oninput=()=>{prefs.theme='custom';prefs.colors[key]=c.value;saveAppearance();applyAppearance();};row.append(c);$('customColors').append(row);}for(let [key,name] of Object.entries(layouts)){let b=button(name,()=>chooseLayout(key));b.className='layoutchoice';b.dataset.layout=key;let mock=make('div','','layoutmock');for(let n=0;n<3;n++)mock.append(make('i',''));b.prepend(mock);$('layoutGrid').append(b);}for(let [key,label,svg] of navItems){let b=button('',()=>goPage(key));b.dataset.pageNav=key;b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+svg+'</svg><span>'+label+'</span>';$('bottomNav').append(b);}$('myMarker').oninput=e=>{prefs.marker=e.target.value;saveAppearance();};try{txt('appVersion',Native.appVersion());}catch(e){txt('appVersion','0.4.10');}applyAppearance();}
+function initAppearance(){initCute();initEffects();bunInit();for(let [key,p] of Object.entries(palettes)){let b=button(p.label,()=>chooseTheme(key));b.className='themechoice';b.dataset.theme=key;let sw=make('div','','swatches');for(let c of [p.bg,p.surface,p.accent,p.ink]){let dot=make('span','');dot.style.background=c;sw.append(dot);}b.prepend(sw);$('themeGrid').append(b);}for(let [key,name] of Object.entries(colorFields)){let row=make('label','','colorrow');row.append(make('span',name));let c=document.createElement('input');c.type='color';c.id='color-'+key;c.oninput=()=>{prefs.theme='custom';prefs.colors[key]=c.value;saveAppearance();applyAppearance();};row.append(c);$('customColors').append(row);}for(let [key,name] of Object.entries(layouts)){let b=button(name,()=>chooseLayout(key));b.className='layoutchoice';b.dataset.layout=key;let mock=make('div','','layoutmock');for(let n=0;n<3;n++)mock.append(make('i',''));b.prepend(mock);$('layoutGrid').append(b);}for(let [key,label,svg] of navItems){let b=button('',()=>goPage(key));b.dataset.pageNav=key;b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+svg+'</svg><span>'+label+'</span>';$('bottomNav').append(b);}$('myMarker').oninput=e=>{prefs.marker=e.target.value;saveAppearance();};try{txt('appVersion',Native.appVersion());}catch(e){txt('appVersion','0.5.0');}applyAppearance();}
 
 function drawConnection(){
  show('connectionBox',!!snap.code);if(!snap.code)return;
@@ -384,21 +409,155 @@ function investigationDraw(now){const modern=!!S.settings?.investigationV1;show(
 }
 
 let endgameSeen='';
-function remoteFix(p){const l=p.loc;return snap.syncAge>=0&&l&&Number.isFinite(l.time)&&Number.isFinite(S.now)&&S.now-l.time+snap.syncAge<=20000&&l.acc<=25?l:null;}
+const livePins=new Map();
+let liveRoom='',liveRoster='',lastViewport='',liveVisible=false,initialFit=false;
+function validLink(){return snap.syncAge>=0&&snap.syncAge<=20000&&!snap.sessionInvalid;}
+function remoteFix(p){
+ const l=p?.loc;
+ return validLink()&&l&&Number.isFinite(l.time)&&Number.isFinite(S.now)&&S.now>=l.time&&S.now-l.time+snap.syncAge<=20000&&l.acc>0&&l.acc<=25?l:null;
+}
+function myFix(){
+ const l=snap.gps;
+ return snap.tracking&&l&&!l.mock&&l.age>=0&&l.age<=20000&&l.acc>0&&l.acc<=25?l:null;
+}
+function pinFix(p){
+ if(p.id===S.me)return myFix();
+ return S.phase==='search'&&p.role==='seeker'?remoteFix(p):null;
+}
+function zoneDistance(l){
+ if(!l||!S.zone||S.phase!=='search'||S.role!=='hider')return '';
+ const gap=distance(S.zone,l)-S.settings.radius;
+ return gap<=0?'W strefie':Math.max(1,Math.round(gap))+' m do strefy';
+}
+function liveStatus(){
+ const active=!!snap.code&&!snap.sessionInvalid&&['hide','search'].includes(S.phase);
+ const room=active?[snap.url,snap.code,S.me,S.round,S.phase].join('|'):'';
+ if(room!==liveRoom){
+  liveRoom=room;liveRoster='';lastViewport='';liveVisible=false;initialFit=active&&S.phase==='search';livePins.clear();
+  $('livePins').replaceChildren();$('seekerFixes').replaceChildren();
+  $('overlay').replaceChildren();
+  if(S.phase==='hide')center=myFix()||{lat:53.45198,lon:17.53169};
+ }
+ const search=active&&S.phase==='search',hiding=search&&S.role==='hider';
+ const seekers=search?(S.players||[]).filter(p=>p.role==='seeker'&&p.id!==S.me):[];
+ const lost=search&&validLink()?(S.players||[]).filter(p=>{
+  if(p.id===S.me)return !myFix();
+  if(p.role==='seeker')return !remoteFix(p);
+  return p.gpsStatus&&p.gpsStatus!=='ok';
+ }):[];
+ const issues=[];
+ if(active&&!validLink())issues.push('Brak aktualnych danych z serwera.');
+ else if(active&&!search&&!myFix())issues.push(snap.tracking?'Czekam na dokładny sygnał GPS.':'Włącz GPS, żeby udostępnić pozycję podczas gry.');
+ else if(lost.length)issues.push('Brak dokładnego GPS · '+lost.map(p=>p.id===S.me?'Ty':p.name).join(', ')+'.');
+ if(hiding&&S.endgame&&S.motion==='moved')issues.unshift('GPS wykrył ruch podczas Endgame. Pozostań w bezpiecznym miejscu.');
+ const notice=issues.join(' ');
+ if($('fieldAlert').textContent!==notice)txt('fieldAlert',notice);
+ show('fieldAlert',!!notice);$('fieldAlert').dataset.mode=hiding&&S.endgame&&S.motion==='moved'?'stop':'unknown';
+ const box=$('seekerFixes');show('seekerFixes',!!seekers.length);
+ show('zoneKey',!!(hiding&&S.zone));
+ if(!seekers.length)return;
+ const key=JSON.stringify(seekers.map(p=>[p.id,p.name,p.avatar,p.frame,markerFor(p.id)]));
+ if(key!==liveRoster){
+  liveRoster=key;
+  const rows=seekers.map(p=>{
+   const row=button('',()=>focusRunner(p.id));row.className='runner-row';
+   row.style.setProperty('--pin',markerFor(p.id));
+   const bio=make('div','','runner-bio');bio.append(make('strong',p.name),make('small',''));
+   row.append(profileArt(p.avatar,p.frame),bio,make('span','','runner-gap'));
+   return row;
+  });
+  box.replaceChildren(make('h3',hiding?'Szukający':'Twoja drużyna'),...rows);
+ }
+ seekers.forEach((p,i)=>{
+  const row=box.children[i+1],l=remoteFix(p),d=zoneDistance(l);
+  const age=l?Math.floor((S.now-l.time+snap.syncAge)/1000):0;
+  row.disabled=!l;
+  row.children[1].children[1].textContent=l?'±'+Math.ceil(l.acc)+' m · '+(age?age+' s temu':'teraz'):
+    !validLink()?'Brak połączenia':p.gpsStatus==='weak'?'Za słaby GPS':p.gpsStatus==='stale'||p.loc?'Pozycja nieaktualna':'Brak GPS';
+  row.children[2].textContent=d||(l?'Pokaż':'—');
+  row.dataset.near=String(!!(d&&distance(S.zone,l)<=S.settings.radius+(S.endgameBuffer??50)));
+  row.setAttribute('aria-label',p.name+' · '+(l?'Pokaż na mapie. '+d:'Brak dokładnego GPS'));
+ });
+}
+function focusRunner(id){
+ const p=(S.players||[]).find(x=>x.id===id);
+ const l=p&&pinFix(p);if(!l)return;
+ center={lat:l.lat,lon:l.lon};zoom=Math.max(zoom,17);drawMap();
+ const pin=livePins.get(id);if(pin)$('livePins').append(pin.el);
+ $('map').scrollIntoView({block:'nearest'});
+}
+function fitRunners(){
+ initialFit=false;
+ const points=(S.players||[]).map(pinFix).filter(Boolean);
+ if(S.zone&&S.role==='hider'){
+  const pad=(S.settings.radius+(S.endgameBuffer??50))/111195;
+  for(const sign of [-1,1])points.push({lat:S.zone.lat+pad*sign,lon:S.zone.lon+sign*pad/Math.cos(S.zone.lat*Math.PI/180)});
+ }
+ if(!points.length){recenter();return;}
+ const m=$('map');
+ for(zoom=17;zoom>=10;zoom--){
+  const xs=points.map(p=>merc(p).x),ys=points.map(p=>merc(p).y);
+  const x1=Math.min(...xs),x2=Math.max(...xs),y1=Math.min(...ys),y2=Math.max(...ys);
+  center=inverse((x1+x2)/2,(y1+y2)/2-12);
+  if(zoom===10||(x2-x1<=m.clientWidth-128&&y2-y1<=m.clientHeight-136))break;
+ }
+ drawMap();
+}
+function drawRunners(w,h,left,top){
+ const view=[w,h,zoom,left,top].join('|');
+ const animate=lastViewport===view&&bunEnabled('map')&&liveVisible;
+ const present=new Set(),places=[];
+ for(const p of S.players||[]){
+  const l=pinFix(p);if(!l)continue;
+  const me=p.id===S.me,color=me?prefs.marker:markerFor(p.id);
+  const vector=merc(l),x=vector.x-left,y=vector.y-top;
+  if(!Number.isFinite(x+y)||x< -80||x>w+80||y< -80||y>h+80)continue;
+  present.add(p.id);
+  let pin=livePins.get(p.id);
+  if(!pin){
+   const el=make('div','','live-pin'),face=profileArt(p.avatar,p.frame);
+   const dot=make('div','','runner-dot'),halo=make('div','','runner-halo'),label=make('div','','runner-tag');
+   label.append(face,make('span',me?'Ty':p.name));
+   const line=make('div','','runner-stem');el.append(halo,line,dot,label);
+   $('livePins').append(el);
+   pin={el,label,halo,line};livePins.set(p.id,pin);
+  }
+  // The dot stays at the GPS coordinates. Spread only the portraits and names.
+  let dx=0,dy=-42;
+  for(let n=0;n<16;n++){
+   const off=[0,68,-68,136,-136,34,-34,102,-102][Math.floor(n/2)];
+   const a=Math.max(36,Math.min(w-36,x+off))-x,b=(n%2?1:-1)*(42+Math.floor(n/10)*64);
+   if(y+b<28||y+b>h-29||x+a<73&&y+b<165)continue;
+   if(places.every(q=>Math.abs(x+a-q.x)>64||Math.abs(y+b-q.y)>58)){dx=a;dy=b;break;}
+  }
+  places.push({x:x+dx,y:y+dy});
+  const duration=animate&&pin.last&&distance(pin.last,l)<120?'1250ms':'0ms';
+  pin.el.style.transitionDuration=duration;
+  pin.el.style.transform='translate3d('+x+'px,'+y+'px,0)';
+  pin.el.style.setProperty('--pin',color);
+  pin.label.style.transform='translate(-50%,-50%) translate('+dx+'px,'+dy+'px)';
+  pin.line.style.width=Math.hypot(dx,dy)+'px';pin.line.style.transform='rotate('+Math.atan2(dy,dx)+'rad)';
+  const radius=l.acc*256*2**zoom/(40075016.686*Math.cos(l.lat*Math.PI/180));
+  pin.halo.style.width=pin.halo.style.height=2*radius+'px';
+  pin.last=l;
+ }
+ for(const [id,pin] of livePins)if(!present.has(id)){pin.el.remove();livePins.delete(id);}
+ lastViewport=view;liveVisible=true;
+}
 function endgameDraw(){
  const active=S.role==='hider'&&S.phase==='search'&&!!snap.code;
  const reliable=snap.syncAge>=0&&snap.syncAge<=20000&&!snap.sessionInvalid;
- const known=reliable&&S.proximityKnown===true, stop=active&&S.endgame;
- const text=stop?'⛔ ENDGAME — zatrzymaj się'+(!known?' · niepełny GPS szukających.':''):known?'✓ Możesz się poruszać wewnątrz strefy.':'⚠ Niepewna pozycja szukających — poczekaj na GPS.';
+ const known=reliable&&S.proximityKnown===true&&(S.players||[]).filter(p=>p.role==='seeker').every(remoteFix), stop=active&&S.endgame;
+ const text=stop&&S.motion==='moved'?'⛔ ENDGAME — wykryto ruch. Zatrzymaj się w bezpiecznym miejscu.':stop?'⛔ ENDGAME — zatrzymaj się'+(!known?' · Brak pełnych danych GPS.':S.motion==='waiting'?' · Czekam na dokładniejszy pomiar.':''):known?'✓ Możesz się poruszać wewnątrz strefy.':'⚠ Niepewna pozycja szukających — poczekaj na GPS.';
  for(const id of ['endgamePlay','endgameMap']){show(id,active);$(id).dataset.mode=stop?'stop':known?'clear':'unknown';if($(id).textContent!==text)txt(id,text);}
  const popup=$('endgamePopup'),key=[snap.url,snap.code,S.round,S.searchStart,S.endgameSerial||0,stop].join('|');
  if(!active||!stop)popup.hidden=true;
  if(!active){endgameSeen='';}else if(reliable&&endgameSeen!==key){endgameSeen=key;if(stop){popup.hidden=false;}}
- const box=$('seekerFixes');show('seekerFixes',active);if(active){const rows=(S.players||[]).filter(p=>p.role==='seeker').map(p=>{const l=remoteFix(p),row=make('div','','seeker-fix'),dot=make('span','');dot.style.background=markerFor(p.id);row.append(dot,make('strong',p.name),make('small',l?'GPS ±'+Math.round(l.acc)+' m · '+Math.floor((S.now-l.time+snap.syncAge)/1000)+' s temu':'Brak świeżego GPS'));return row;});box.replaceChildren(make('h3','Szukający'),...rows);}
+ $('zoneKey').style.setProperty('--edge',stop?'#dc4050':'#e5a338');
 }
-function update(raw){let old=snap;try{snap=JSON.parse(raw)}catch{return}S=snap.state||{};endgameDraw();curseSync();profileDraw();drawConnection();finalSync();if(!val('url')&&snap.url)$('url').value=snap.url;show('error',!!snap.error);txt('errText',snap.error||'');show('entry',!snap.code);show('game',!!snap.code);if(!snap.code){bunMaskKey='';syncNav();cardEnter.last='';return;}txt('roomCode',snap.code);txt('roomServer',snap.url||'');let phase=S.phase||'offline',h=S.role==='hider',seek=S.role==='seeker',active=['hide','search'].includes(phase),now=Date.now();if(S.now&&(!old.state||S.now!==old.state.now))stamp=now;let serverNow=S.now?S.now+now-stamp:now;txt('phase',({lobby:'Poczekalnia',hide:'Ukrywanie',search:'Poszukiwanie',between:'Przerwa',finished:'Koniec',offline:'Połącz GPS'})[phase]);txt('role',active?`${h?'CHOWAJĄCY':'SZUKAJĄCY'} · RUNDA ${S.round}/${S.totalRounds||4}`:'');txt('timer',phase==='hide'?time((S.hideUntil-serverNow)/1000):phase==='search'?time((serverNow-S.searchStart)/1000):'');txt('status',phase==='hide'?(h?'Wybierz bezpieczną strefę.':'Czekaj w punkcie startowym.'):phase==='search'?(serverNow-S.now>20000?'Brak świeżej synchronizacji — sprawdź internet.':'Limit rundy: '+time((S.searchEnd-serverNow)/1000)):phase==='offline'?'Uruchom synchronizację, aby odzyskać pokój.':'');let g=snap.gps;txt('gps',!snap.tracking?'GPS i synchronizacja wyłączone':g?`GPS ±${Math.round(g.acc)} m · ${Math.round(g.age/1000)} s temu${g.mock?' · symulowana pozycja':''}`:'Oczekiwanie na sygnał GPS…');$('gps').className=snap.tracking&&!snap.gpsIssue&&g&&g.acc<=25&&g.age<=20000&&!g.mock?'green':'red';if(snap.tracking&&snap.gpsIssue)txt('gps',snap.gpsIssue);else if(snap.tracking&&g&&g.age>20000)txt('gps','GPS: pozycja nieaktualna — czekam na nowy sygnał.');else if(snap.tracking&&g&&g.acc>25)txt('gps','GPS ±'+Math.round(g.acc)+' m — za mała dokładność, poczekaj na sygnał.');show('mapPanel',active);show('lobby',phase==='lobby'&&S.host);show('teams',phase==='lobby'&&S.host&&S.settings?.mode==='teams');drawLobbyRole();drawTest();txt('startGame',`Start (${S.players?.length||0}/${S.settings?.capacity||4})`);$('startGame').disabled=(S.players?.length||0)!==(S.settings?.capacity||4)||(S.settings?.mode==='teams'&&!['A','B'].every(t=>S.players?.some(p=>p.team===t))); show('hidePanel',phase==='hide'&&h);$('hidePanel').querySelector('button').disabled=!(S.zoneLeader??true)||S.zoneSet;show('seekPanel',phase==='search'&&seek);show('practiceTools',!!S.settings?.practice);$('cooldown').classList.toggle('hidden',!!S.settings?.practice&&!S.settings?.practiceCardsV1);show('cardsPanel',phase==='search'&&h&&(!S.settings?.practice||S.settings?.practiceCardsV1||!!S.found?.length));show('historyPanel',phase==='search');show('scoresPanel',phase==='between'||phase==='finished');show('next',phase==='between'&&S.host);show('abort',S.host&&phase!=='finished');show('leave',phase==='lobby'||phase==='finished');txt('zoneText',S.zoneSet?'Strefa zapisana. Nie opuszczaj jej.':S.zoneLeader===false?'Czekaj na zapis wspólnej strefy przez pierwszego gracza drużyny.':'Zapisz aktualny punkt z GPS (dokładność do 25 m).');if(h&&S.zone&&g){let d=distance(g,S.zone);txt('status',phase==='search'?(S.endgame?'ENDGAME: pozostań w miejscu.':'Strefa aktywna.')+` Od środka ${Math.round(d)} m. ${d-g.acc-S.zone.acc>S.settings.radius?'UWAGA: poza strefą!':''}`:'Strefa zapisana.');}txt('cooldown',serverNow<S.curseUntil?'Cisza radiowa: '+time((S.curseUntil-serverNow)/1000):serverNow<S.cooldown?'Kolejne pytanie za '+time((S.cooldown-serverNow)/1000):'Pytania dostępne, jeśli chowający wybrał kartę.');txt('thermoText',S.thermo?'Termometr aktywny: oddal się o '+(S.thermo.meters||200)+' m od startu.':'');show('confirmFound',!!S.found?.length);$('confirmFound').querySelector('button').disabled=!!S.confirmed?.includes(S.me);let k=JSON.stringify([S.phase,S.round,S.host,S.me,S.players?.map(p=>[p.id,p.name,p.team,p.avatar,p.frame,p.title]),S.hand,S.offer,S.history,S.scores]);if(k!==renderKey){renderKey=k;drawCards();drawProfilePlayers();let admin=$('teamAdmin');admin.replaceChildren();if(S.host&&S.phase==='lobby'&&S.settings?.mode==='teams'){for(const p of S.players||[]){const e=make('div','','lobby-admin-player'),info=make('div','');info.append(make('strong',p.name+(p.id===S.me?' (Ty)':'')),make('small',teamLabel(p.team)));e.append(info,button('Przenieś: '+teamLabel(p.team==='A'?'B':'A'),()=>send('team',{id:p.id,team:p.team==='A'?'B':'A'})));admin.append(e);}}list('history',(S.history||[]).slice().reverse().map(q=>q.by+' · '+investigationHistory(q)));list('scores',(S.scores||[]).slice().sort((a,b)=>b.total-a.total).map(p=>`${p.name}: ${time(p.total)} (bonus +${p.bonus} min)`));}syncNav();cardStatus(serverNow);investigationDraw(serverNow);cardEnter();bunEvents(old);bunAnimateClock();if(active)drawMap();}
-function merc(p){let n=256*2**zoom,r=p.lat*Math.PI/180;return{x:(p.lon+180)/360*n,y:(1-Math.asinh(Math.tan(r))/Math.PI)/2*n}}function inverse(x,y){let n=256*2**zoom;return{lon:x/n*360-180,lat:Math.atan(Math.sinh(Math.PI*(1-2*y/n)))*180/Math.PI}}function zoomBy(d){zoom=Math.max(12,Math.min(18,zoom+d));drawMap()}function recenter(){center=snap.gps?{lat:snap.gps.lat,lon:snap.gps.lon}:{lat:53.45198,lon:17.53169};drawMap()}
-let drag=null;$('map').addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;drag={x:e.clientX,y:e.clientY,c:merc(center)};$('map').setPointerCapture(e.pointerId)});$('map').addEventListener('pointermove',e=>{if(!drag)return;center=inverse(drag.c.x-e.clientX+drag.x,drag.c.y-e.clientY+drag.y);drawMap()});$('map').addEventListener('pointerup',()=>drag=null);$('map').addEventListener('pointercancel',()=>drag=null);
+function update(raw){let old=snap;try{snap=JSON.parse(raw)}catch{return}S=snap.state||{};liveStatus();endgameDraw();curseSync();profileDraw();drawConnection();finalSync();if(!val('url')&&snap.url)$('url').value=snap.url;show('error',!!snap.error);txt('errText',snap.error||'');show('entry',!snap.code);show('game',!!snap.code);if(!snap.code){bunMaskKey='';syncNav();cardEnter.last='';return;}txt('roomCode',snap.code);txt('roomServer',snap.url||'');let phase=S.phase||'offline',h=S.role==='hider',seek=S.role==='seeker',active=['hide','search'].includes(phase),now=Date.now();if(S.now&&(!old.state||S.now!==old.state.now))stamp=now;let serverNow=S.now?S.now+now-stamp:now;txt('phase',({lobby:'Poczekalnia',hide:'Ukrywanie',search:'Poszukiwanie',between:'Przerwa',finished:'Koniec',offline:'Połącz GPS'})[phase]);txt('role',active?`${h?'CHOWAJĄCY':'SZUKAJĄCY'} · RUNDA ${S.round}/${S.totalRounds||4}`:'');txt('timer',phase==='hide'?time((S.hideUntil-serverNow)/1000):phase==='search'?time((serverNow-S.searchStart)/1000):'');txt('status',phase==='hide'?(h?'Wybierz bezpieczną strefę.':'Czekaj w punkcie startowym.'):phase==='search'?(serverNow-S.now>20000?'Brak świeżej synchronizacji — sprawdź internet.':'Limit rundy: '+time((S.searchEnd-serverNow)/1000)):phase==='offline'?'Uruchom synchronizację, aby odzyskać pokój.':'');let g=snap.gps;txt('gps',!snap.tracking?'GPS i synchronizacja wyłączone':g?`GPS ±${Math.round(g.acc)} m · ${Math.round(g.age/1000)} s temu${g.mock?' · symulowana pozycja':''}`:'Oczekiwanie na sygnał GPS…');$('gps').className=snap.tracking&&!snap.gpsIssue&&g&&g.acc<=25&&g.age<=20000&&!g.mock?'green':'red';if(snap.tracking&&snap.gpsIssue)txt('gps',snap.gpsIssue);else if(snap.tracking&&g&&g.age>20000)txt('gps','GPS: pozycja nieaktualna — czekam na nowy sygnał.');else if(snap.tracking&&g&&g.acc>25)txt('gps','GPS ±'+Math.round(g.acc)+' m — za mała dokładność, poczekaj na sygnał.');show('mapPanel',active);show('lobby',phase==='lobby'&&S.host);show('teams',phase==='lobby'&&S.host&&S.settings?.mode==='teams');drawLobbyRole();drawTest();txt('startGame',`Start (${S.players?.length||0}/${S.settings?.capacity||4})`);$('startGame').disabled=(S.players?.length||0)!==(S.settings?.capacity||4)||(S.settings?.mode==='teams'&&!['A','B'].every(t=>S.players?.some(p=>p.team===t))); show('hidePanel',phase==='hide'&&h);$('hidePanel').querySelector('button').disabled=!(S.zoneLeader??true)||S.zoneSet;show('seekPanel',phase==='search'&&seek);show('practiceTools',!!S.settings?.practice);$('cooldown').classList.toggle('hidden',!!S.settings?.practice&&!S.settings?.practiceCardsV1);show('cardsPanel',phase==='search'&&h&&(!S.settings?.practice||S.settings?.practiceCardsV1||!!S.found?.length));show('historyPanel',phase==='search');show('scoresPanel',phase==='between'||phase==='finished');show('next',phase==='between'&&S.host);show('abort',S.host&&phase!=='finished');show('leave',phase==='lobby'||phase==='finished');txt('zoneText',S.zoneSet?'Strefa zapisana. Nie opuszczaj jej.':S.zoneLeader===false?'Czekaj na zapis wspólnej strefy przez pierwszego gracza drużyny.':'Zapisz aktualny punkt z GPS (dokładność do 25 m).');if(h&&S.zone&&myFix()&&validLink()){let d=distance(g,S.zone);txt('status',phase==='search'?(S.endgame?'ENDGAME: pozostań w miejscu.':'Strefa aktywna.')+` Od środka ${Math.round(d)} m. ${d-g.acc-S.zone.acc>S.settings.radius?'UWAGA: poza strefą!':''}`:'Strefa zapisana.');}txt('cooldown',serverNow<S.curseUntil?'Cisza radiowa: '+time((S.curseUntil-serverNow)/1000):serverNow<S.cooldown?'Kolejne pytanie za '+time((S.cooldown-serverNow)/1000):'Pytania dostępne, jeśli chowający wybrał kartę.');txt('thermoText',S.thermo?'Termometr aktywny: oddal się o '+(S.thermo.meters||200)+' m od startu.':'');show('confirmFound',!!S.found?.length);$('confirmFound').querySelector('button').disabled=!!S.confirmed?.includes(S.me);let k=JSON.stringify([S.phase,S.round,S.host,S.me,S.players?.map(p=>[p.id,p.name,p.team,p.avatar,p.frame,p.title]),S.hand,S.offer,S.history,S.scores]);if(k!==renderKey){renderKey=k;drawCards();drawProfilePlayers();let admin=$('teamAdmin');admin.replaceChildren();if(S.host&&S.phase==='lobby'&&S.settings?.mode==='teams'){for(const p of S.players||[]){const e=make('div','','lobby-admin-player'),info=make('div','');info.append(make('strong',p.name+(p.id===S.me?' (Ty)':'')),make('small',teamLabel(p.team)));e.append(info,button('Przenieś: '+teamLabel(p.team==='A'?'B':'A'),()=>send('team',{id:p.id,team:p.team==='A'?'B':'A'})));admin.append(e);}}list('history',(S.history||[]).slice().reverse().map(q=>q.by+' · '+investigationHistory(q)));list('scores',(S.scores||[]).slice().sort((a,b)=>b.total-a.total).map(p=>`${p.name}: ${time(p.total)} (bonus +${p.bonus} min)`));}syncNav();cardStatus(serverNow);investigationDraw(serverNow);cardEnter();bunEvents(old);bunAnimateClock();if(active)drawMap();}
+function merc(p){let n=256*2**zoom,r=p.lat*Math.PI/180;return{x:(p.lon+180)/360*n,y:(1-Math.asinh(Math.tan(r))/Math.PI)/2*n}}function inverse(x,y){let n=256*2**zoom;return{lon:x/n*360-180,lat:Math.atan(Math.sinh(Math.PI*(1-2*y/n)))*180/Math.PI}}function zoomBy(d){initialFit=false;zoom=Math.max(10,Math.min(18,zoom+d));drawMap()}function recenter(){initialFit=false;center=myFix()||S.zone||{lat:53.45198,lon:17.53169};drawMap()}
+let drag=null;$('map').addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;initialFit=false;drag={x:e.clientX,y:e.clientY,c:merc(center)};$('map').setPointerCapture(e.pointerId)});$('map').addEventListener('pointermove',e=>{if(!drag)return;center=inverse(drag.c.x-e.clientX+drag.x,drag.c.y-e.clientY+drag.y);drawMap()});$('map').addEventListener('pointerup',()=>drag=null);$('map').addEventListener('pointercancel',()=>drag=null);
 // Only exclude cells whose entire area is safely beyond the uncertainty margin.
 function excludedCell(p,q,b){
  const err=Number(q.uncertainty)||0;
@@ -429,6 +588,7 @@ function excludedCell(p,q,b){
 }
 let maskKey='',maskPath='';
 function exclusionPath(w,h,left,top,history){
+ if(!history.length)return '';
  const key=JSON.stringify([w,h,left,top,zoom,history]);if(key===maskKey)return maskPath;
  maskKey=key;let path='',step=4;
  for(let y=0;y<h;y+=step){const bh=Math.min(step,h-y);let start=-1;
@@ -441,7 +601,7 @@ function exclusionPath(w,h,left,top,history){
  }
  return maskPath=path;
 }
-function drawMap(){let m=$('map'),w=m.clientWidth,h=m.clientHeight;if(!w||!h)return;let c=merc(center),left=c.x-w/2,top=c.y-h/2,need=new Set(),n=2**zoom;for(let x=Math.floor(left/256);x<=Math.floor((left+w)/256);x++)for(let y=Math.floor(top/256);y<=Math.floor((top+h)/256);y++){if(y<0||y>=n)continue;let key=zoom+'/'+x+'/'+y;need.add(key);let im=tiles.get(key);if(!im){im=document.createElement('img');im.alt='';im.src=`https://tile.openstreetmap.org/${zoom}/${(x%n+n)%n}/${y}.png`;$('tiles').append(im);tiles.set(key,im);}im.style.left=(x*256-left)+'px';im.style.top=(y*256-top)+'px';}for(let [k,im] of tiles)if(!need.has(k)){im.remove();tiles.delete(k);}let o=$('overlay');o.setAttribute('viewBox',`0 0 ${w} ${h}`);o.replaceChildren();function el(tag,props){let e=document.createElementNS('http://www.w3.org/2000/svg',tag);for(let [k,v] of Object.entries(props))e.setAttribute(k,v);o.append(e);return e;}function pt(p){let q=merc(p);return{x:q.x-left,y:q.y-top}}function radius(p,r){return r/(40075016.686*Math.cos(p.lat*Math.PI/180))*256*2**zoom}function circle(p,r,fill,stroke){let q=pt(p);el('circle',{cx:q.x,cy:q.y,r:radius(p,r),fill,stroke,'stroke-width':1.5});}function outside(p,r){let q=pt(p),rr=radius(p,r);el('path',{d:`M0 0H${w}V${h}H0Z M${q.x-rr} ${q.y}a${rr} ${rr} 0 1 0 ${2*rr} 0a${rr} ${rr} 0 1 0 ${-2*rr} 0Z`,fill:'#f13e3e55','fill-rule':'evenodd'});}circle({lat:53.45198,lon:17.53169},2000,'none','#eab308');const mask=exclusionPath(w,h,left,top,S.history||[]);if(mask){bunMask(el('path',{d:mask,fill:'#f13e3e66'}));}else{bunMask(null);}if(S.settings?.investigationV1){const refs=new Map();for(const q of S.history||[]){if(['measure','compare','match'].includes(q.type)){for(const p of [q.point,...(q.type==='compare'?[q.end]:q.type==='match'?q.others||[]:[])])if(p?.id)refs.set(p.id,p);}}for(const p of refs.values()){const q=pt(p);el('circle',{cx:q.x,cy:q.y,r:5,fill:'#b27a2d',stroke:'white','stroke-width':1.5});const label=el('text',{x:q.x+8,y:q.y-7,fill:'#392919',stroke:'#fffaf3','stroke-width':3,'paint-order':'stroke', 'font-size':11,'font-weight':700});label.textContent=p.name;}}if(S.zone){circle(S.zone,S.settings.radius,'#22c55e22','#16a34a');if(S.phase==='search'&&S.role==='hider')circle(S.zone,S.settings.radius+(S.endgameBuffer??50),'none',S.endgame?'#dc4050':'#e5a338');}for(let p of S.players||[]){const l=remoteFix(p);if(!l||p.id===S.me)continue;let q=pt(l),color=markerFor(p.id);circle(l,l.acc,color+'25',color);el('circle',{cx:q.x,cy:q.y,r:7,fill:color,stroke:'white','stroke-width':2});const label=el('text',{x:q.x+10,y:q.y-9,fill:'#202226',stroke:'#fff','stroke-width':3,'paint-order':'stroke','font-size':12,'font-weight':700});label.textContent=p.name;}if(snap.gps&&snap.gps.age<=20000){let g=snap.gps,q=pt(g);circle(g,g.acc,prefs.marker+'33',prefs.marker);el('circle',{cx:q.x,cy:q.y,r:7,fill:prefs.marker,stroke:'white','stroke-width':2});}}
+function drawMap(){let m=$('map'),w=m.clientWidth,h=m.clientHeight;if(!w||!h){liveVisible=false;return;}if(initialFit&&(S.zone||(S.players||[]).some(pinFix))){fitRunners();return;}let c=merc(center),left=c.x-w/2,top=c.y-h/2,need=new Set(),n=2**zoom;for(let x=Math.floor(left/256);x<=Math.floor((left+w)/256);x++)for(let y=Math.floor(top/256);y<=Math.floor((top+h)/256);y++){if(y<0||y>=n)continue;let key=zoom+'/'+x+'/'+y;need.add(key);let im=tiles.get(key);if(!im){im=document.createElement('img');im.alt='';im.src=`https://tile.openstreetmap.org/${zoom}/${(x%n+n)%n}/${y}.png`;$('tiles').append(im);tiles.set(key,im);}im.style.left=(x*256-left)+'px';im.style.top=(y*256-top)+'px';}for(let [k,im] of tiles)if(!need.has(k)){im.remove();tiles.delete(k);}let o=$('overlay');o.setAttribute('viewBox',`0 0 ${w} ${h}`);o.replaceChildren();function el(tag,props){let e=document.createElementNS('http://www.w3.org/2000/svg',tag);for(let [k,v] of Object.entries(props))e.setAttribute(k,v);o.append(e);return e;}function pt(p){let q=merc(p);return{x:q.x-left,y:q.y-top}}function radius(p,r){return r/(40075016.686*Math.cos(p.lat*Math.PI/180))*256*2**zoom}function circle(p,r,fill,stroke){let q=pt(p);el('circle',{cx:q.x,cy:q.y,r:radius(p,r),fill,stroke,'stroke-width':1.5});}function outside(p,r){let q=pt(p),rr=radius(p,r);el('path',{d:`M0 0H${w}V${h}H0Z M${q.x-rr} ${q.y}a${rr} ${rr} 0 1 0 ${2*rr} 0a${rr} ${rr} 0 1 0 ${-2*rr} 0Z`,fill:'#f13e3e55','fill-rule':'evenodd'});}circle({lat:53.45198,lon:17.53169},2000,'none','#eab308');const mask=exclusionPath(w,h,left,top,S.history||[]);if(mask){bunMask(el('path',{d:mask,fill:'#f13e3e66'}));}else{bunMask(null);}if(S.settings?.investigationV1){const refs=new Map();for(const q of S.history||[]){if(['measure','compare','match'].includes(q.type)){for(const p of [q.point,...(q.type==='compare'?[q.end]:q.type==='match'?q.others||[]:[])])if(p?.id)refs.set(p.id,p);}}for(const p of refs.values()){const q=pt(p);el('circle',{cx:q.x,cy:q.y,r:5,fill:'#b27a2d',stroke:'white','stroke-width':1.5});const label=el('text',{x:q.x+8,y:q.y-7,fill:'#392919',stroke:'#fffaf3','stroke-width':3,'paint-order':'stroke', 'font-size':11,'font-weight':700});label.textContent=p.name;}}if(S.zone){circle(S.zone,S.settings.radius,'#22c55e22','#16a34a');if(S.phase==='search'&&S.role==='hider')circle(S.zone,S.settings.radius+(S.endgameBuffer??50),'none',S.endgame?'#dc4050':'#e5a338');}drawRunners(w,h,left,top);}
 
 initAppearance();finalInit();$('cardLibrary').addEventListener('toggle',()=>{if($('cardLibrary').open&&!$('cardCatalog').children.length)cardLibrary();});
 profileDraw();
