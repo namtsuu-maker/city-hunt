@@ -1,0 +1,146 @@
+name: BunSeek 0.4.7
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: cityhunt-release
+  cancel-in-progress: false
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Update live player map and dynamic Endgame
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          import json
+          changes=json.loads(r'''{"server/game.mjs": [["export function fresh(p,now){return p&&now-p.time<=20000&&p.acc<=25;}", "export function fresh(p,now){return p&&now-p.time<=20000&&p.acc<=25;}\nexport const ENDGAME_BUFFER=50;"], ["function lobbyHider(s,p){", "// Dynamic stop rule: any seeker within the zone plus 50 m activates it.\n // Only release when every seeker has a fresh fix confidently outside.\nfunction updateEndgame(s,now){\n if(s.phase!=='search'||!s.zone)return false;\n const seekers=s.players.filter(p=>!isHider(s,p)), limit=s.settings.radius+ENDGAME_BUFFER;\n const known=seekers.length>0&&seekers.every(p=>fresh(p.loc,now));\n const near=seekers.some(p=>fresh(p.loc,now)&&distance(s.zone,p.loc)<=limit);\n const allFar=known&&seekers.every(p=>distance(s.zone,p.loc)-p.loc.acc-s.zone.acc>limit);\n const active=near||(!allFar&&!!s.endgame);\n const changed=active!==!!s.endgame;\n if(changed)s.endgameSerial=(s.endgameSerial||0)+1;\n const dirty=changed||s.proximityKnown!==known||s.endgame!==active;\n s.endgame=active;s.proximityKnown=known;\n return dirty;\n}\nfunction lobbyHider(s,p){"], ["loc:(x.id===p.id||(s.phase==='search'&&!hiding&&!isHider(s,x)))&&fresh(x.loc,now)?x.loc:null", "role:s.round<0?null:isHider(s,x)?'hider':'seeker',loc:(x.id===p.id||(s.phase==='search'&&!isHider(s,x)))&&fresh(x.loc,now)?x.loc:null"], ["endgame:hiding?s.endgame:false,", "endgame:hiding&&s.phase==='search'&&!!s.endgame,endgameSerial:hiding&&s.phase==='search'?(s.endgameSerial||0):0,proximityKnown:hiding&&s.phase==='search'?!!s.proximityKnown:null,endgameBuffer:hiding?ENDGAME_BUFFER:null,"], ["s.thermo=null;s.endgame=false;for(const p of s.players)p.loc=null;", "s.thermo=null;s.endgame=false;s.endgameSerial=0;s.proximityKnown=false;for(const p of s.players)p.loc=null;"], ["s.searchEnd=s.searchStart+s.settings.limit*60000;return true;}if(s.phase==='search'&&now>=s.searchEnd){finish(s,now);return true;}return false;}", "s.searchEnd=s.searchStart+s.settings.limit*60000;updateEndgame(s,now);return true;}if(s.phase==='search'&&now>=s.searchEnd){finish(s,now);return true;}return updateEndgame(s,now);}"], ["if(s.phase==='search'&&!hiding&&s.zone&&fresh(p.loc,now)&&distance(s.zone,p.loc)+p.loc.acc+s.zone.acc<=s.settings.radius)s.endgame=true;return p;", "updateEndgame(s,now);return p;"]], "android/app/src/main/assets/index.html": [["</style>", "\n.endgame-bar{margin:8px 0;padding:12px;border:2px solid #b24253;border-radius:14px;background:#ffe1e3;color:#7e1830;font-weight:700}\n.endgame-bar[data-mode=\"clear\"]{background:#e2f5df;border-color:#569a60;color:#24592f}\n.endgame-bar[data-mode=\"unknown\"]{background:#fff0ce;border-color:#ba8838;color:#704b11}\n#endgamePopup{position:fixed;inset:0;z-index:1000;background:#190a14b8;display:grid;place-items:center;padding:20px}\n#endgamePopup[hidden]{display:none}\n.endgame-sheet{max-width:380px;width:100%;padding:24px;border-radius:24px;background:#381723;color:#ffe7eb;text-align:center;border:2px solid #ff8a9b;box-shadow:0 12px 50px #0006;animation:endgame-in .32s ease-out}\n.endgame-sheet h2{color:#ff95a5;margin:8px 0}.endgame-sheet button{width:100%;margin-top:12px;color:#672236;background:#ffe3e8}\n@keyframes endgame-in{from{transform:scale(.88);opacity:0}to{transform:scale(1);opacity:1}}\n@media(prefers-reduced-motion:reduce){.endgame-sheet{animation:none}}\n.seeker-fix{display:flex;align-items:center;gap:8px;padding:6px 0;font-size:13px}.seeker-fix span:first-child{width:12px;height:12px;flex:none;border-radius:50%;border:1px solid currentColor}.seeker-fix small{margin-left:auto;text-align:right}\n</style>"], ["<div id=\"status\"></div>", "<div id=\"status\"></div><div id=\"endgamePlay\" class=\"endgame-bar hidden\" role=\"status\"></div>"], ["<h2>Mapa gry</h2><div id=\"map\"", "<h2>Mapa gry</h2><div id=\"endgameMap\" class=\"endgame-bar hidden\" role=\"status\"></div><div id=\"map\""], ["<small>Mapa: openstreetmap.org/copyright</small></div>", "<small>Mapa: openstreetmap.org/copyright</small><div id=\"seekerFixes\" class=\"hidden\"></div></div>"], ["<script>\nconst $=", "<div id=\"endgamePopup\" hidden role=\"alertdialog\" aria-modal=\"true\" aria-labelledby=\"endgameHeadline\"><div class=\"endgame-sheet\"><div aria-hidden=\"true\" style=\"font-size:42px\">⚠</div><h2 id=\"endgameHeadline\">ENDGAME</h2><p>Szukający jest w strefie lub do 50 m od jej granicy. Zatrzymaj się w bezpiecznym miejscu.</p><button onclick=\"document.getElementById('endgamePopup').hidden=true\">Rozumiem</button></div></div>\n<script>\nconst $="], ["function update(raw){", "let endgameSeen='';\nfunction remoteFix(p){const l=p.loc;return snap.syncAge>=0&&l&&Number.isFinite(l.time)&&Number.isFinite(S.now)&&S.now-l.time+snap.syncAge<=20000&&l.acc<=25?l:null;}\nfunction endgameDraw(){\n const active=S.role==='hider'&&S.phase==='search'&&!!snap.code;\n const reliable=snap.syncAge>=0&&snap.syncAge<=20000&&!snap.sessionInvalid;\n const known=reliable&&S.proximityKnown===true, stop=active&&S.endgame;\n const text=stop?'⛔ ENDGAME — zatrzymaj się'+(!known?' · niepełny GPS szukających.':''):known?'✓ Możesz się poruszać wewnątrz strefy.':'⚠ Niepewna pozycja szukających — poczekaj na GPS.';\n for(const id of ['endgamePlay','endgameMap']){show(id,active);$(id).dataset.mode=stop?'stop':known?'clear':'unknown';if($(id).textContent!==text)txt(id,text);}\n const popup=$('endgamePopup'),key=[snap.url,snap.code,S.round,S.searchStart,S.endgameSerial||0,stop].join('|');\n if(!active||!stop)popup.hidden=true;\n if(!active){endgameSeen='';}else if(reliable&&endgameSeen!==key){endgameSeen=key;if(stop){popup.hidden=false;}}\n const box=$('seekerFixes');show('seekerFixes',active);if(active){const rows=(S.players||[]).filter(p=>p.role==='seeker').map(p=>{const l=remoteFix(p),row=make('div','','seeker-fix'),dot=make('span','');dot.style.background=markerFor(p.id);row.append(dot,make('strong',p.name),make('small',l?'GPS ±'+Math.round(l.acc)+' m · '+Math.floor((S.now-l.time+snap.syncAge)/1000)+' s temu':'Brak świeżego GPS'));return row;});box.replaceChildren(make('h3','Szukający'),...rows);}\n}\nfunction update(raw){"], ["S=snap.state||{};curseSync();", "S=snap.state||{};endgameDraw();curseSync();"], ["if(S.zone)circle(S.zone,S.settings.radius,'#22c55e22','#16a34a');for(let p of S.players||[])if(p.loc&&p.id!==S.me){let q=pt(p.loc);el('circle',{cx:q.x,cy:q.y,r:6,fill:markerFor(p.id),stroke:'white'});}", "if(S.zone){circle(S.zone,S.settings.radius,'#22c55e22','#16a34a');if(S.phase==='search'&&S.role==='hider')circle(S.zone,S.settings.radius+(S.endgameBuffer??50),'none',S.endgame?'#dc4050':'#e5a338');}for(let p of S.players||[]){const l=remoteFix(p);if(!l||p.id===S.me)continue;let q=pt(l),color=markerFor(p.id);circle(l,l.acc,color+'25',color);el('circle',{cx:q.x,cy:q.y,r:7,fill:color,stroke:'white','stroke-width':2});const label=el('text',{x:q.x+10,y:q.y-9,fill:'#202226',stroke:'#fff','stroke-width':3,'paint-order':'stroke','font-size':12,'font-weight':700});label.textContent=p.name;}"], ["function markerFor(id){return colorOK(prefs.players[id])?prefs.players[id]:'#a78bfa';}", "function markerFor(id){const palette=['#a78bfa','#e8793f','#0891b2','#d94686','#65a30d','#5b86f7','#ca8a04','#6d28d9'];const i=(S.players||[]).findIndex(p=>p.id===id);return colorOK(prefs.players[id])?prefs.players[id]:palette[Math.max(0,i)%palette.length];}"], ["txt('appVersion','0.4.6')", "txt('appVersion','0.4.7')"]], "android/app/src/main/java/pl/cityhunt/Core.java": [["static final SyncGate syncGate=new SyncGate();", "static final SyncGate syncGate=new SyncGate();\n static Context appContext;"], ["static void init(Context c){if(prefs==null)prefs=c.getApplicationContext().getSharedPreferences(\"cityhunt\",0);}", "static void init(Context c){appContext=c.getApplicationContext();if(prefs==null)prefs=appContext.getSharedPreferences(\"cityhunt\",0);}"], ["state=r.getJSONObject(\"state\");if(state.optString", "state=r.getJSONObject(\"state\");EndgameNotice.update(appContext,prefs,get(\"code\"),state);if(state.optString"], ["static void clear(){prefs.edit()", "static void clear(){EndgameNotice.clear(appContext);prefs.edit()"]], "android/app/src/main/AndroidManifest.xml": [[" <uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\" />", " <uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\" />\n <uses-permission android:name=\"android.permission.VIBRATE\" />"]], "server/worker.mjs": [["version:'0.4.6'", "version:'0.4.7'"]], "android/app/build.gradle": [["versionCode 24; versionName '0.4.6'", "versionCode 25; versionName '0.4.7'"]], "android/app/src/main/java/pl/cityhunt/MainActivity.java": [["Właściciel repozytorium: uruchom BunSeek 0.4.6 z opcją rollback-045. Powstanie wydanie 0.4.7 z kodem Android 0.4.5 dla wszystkich graczy. Nie cofa serwera.", "Właściciel repozytorium może przywrócić poprzedni kod jako nowe wydanie z wyższym numerem. Nie uruchamiaj starszego workflow rollback 0.4.6 — numer 0.4.7 jest już zajęty. Nie cofa to serwera."], ["https://github.com/namtsuu-maker/city-hunt/actions/workflows/bunseek-046.yml", "https://github.com/namtsuu-maker/city-hunt/actions"]]}''')
+          new_files=json.loads(r'''{"android/app/src/main/java/pl/cityhunt/EndgameNotice.java": "package pl.cityhunt;\nimport android.Manifest;\nimport android.app.Notification;\nimport android.app.NotificationChannel;\nimport android.app.NotificationManager;\nimport android.app.PendingIntent;\nimport android.content.Context;\nimport android.content.Intent;\nimport android.content.SharedPreferences;\nimport android.content.pm.PackageManager;\nimport android.os.Build;\nimport org.json.JSONObject;\n\nfinal class EndgameNotice {\n private static final String CHANNEL=\"endgame\";\n private static final int NOTICE=47;\n static void clear(Context c){\n  if(c==null)return;\n  try{c.getSystemService(NotificationManager.class).cancel(NOTICE);}catch(Exception ignored){}\n }\n static void update(Context c,SharedPreferences prefs,String code,JSONObject state){\n  if(c==null||prefs==null)return;\n  try{\n   if(!\"hider\".equals(state.optString(\"role\"))||!\"search\".equals(state.optString(\"phase\"))||code.isEmpty()){\n    clear(c);return;\n   }\n   if(!state.has(\"endgameSerial\"))return; // Old worker.\n   boolean stop=state.optBoolean(\"endgame\");\n   int serial=state.optInt(\"endgameSerial\",0);\n   if(!stop&&(serial==0||!state.optBoolean(\"proximityKnown\")))return;\n   String key=prefs.getString(\"url\",\"\")+\":\"+code+\":\"+state.optInt(\"round\")+\":\"+state.optLong(\"searchStart\")+\":\"+serial+\":\"+stop;\n   if(key.equals(prefs.getString(\"endgameNoticeKey\",\"\")))return;\n   if(Build.VERSION.SDK_INT>=33&&c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)return;\n   NotificationManager nm=c.getSystemService(NotificationManager.class);\n   NotificationChannel channel=new NotificationChannel(CHANNEL,\"BunSeek — Endgame\",NotificationManager.IMPORTANCE_HIGH);\n   channel.enableVibration(true);\n   nm.createNotificationChannel(channel);\n   if(!nm.areNotificationsEnabled()||nm.getNotificationChannel(CHANNEL).getImportance()==NotificationManager.IMPORTANCE_NONE)return;\n   PendingIntent open=PendingIntent.getActivity(c,47,new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);\n   String title=stop?\"ENDGAME — zatrzymaj się!\":\"Endgame zakończony\";\n   String detail=stop?\"Szukający jest w strefie lub do 50 m od jej granicy. Pozostań w bezpiecznym miejscu.\":\"Wszyscy szukający oddalili się. Możesz znów poruszać się wewnątrz strefy.\";\n   Notification n=new Notification.Builder(c,CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_alert).setContentTitle(title).setContentText(detail).setStyle(new Notification.BigTextStyle().bigText(detail)).setContentIntent(open).setAutoCancel(true).setCategory(Notification.CATEGORY_EVENT).setVisibility(Notification.VISIBILITY_PRIVATE).build();\n   nm.notify(NOTICE,n);\n   prefs.edit().putString(\"endgameNoticeKey\",key).apply();\n  }catch(Exception ignored){/* A notification failure must never break GPS synchronization. */}\n }\n}\n", "server/endgame.test.mjs": "import {test} from 'node:test';\nimport assert from 'node:assert/strict';\nimport {newRoom,apply,tick,publicView,CENTER,ENDGAME_BUFFER} from './game.mjs';\nconst t=1000000;\nfunction room(mode='solo'){\n const s=newRoom('Hider',t,{capacity:4,mode}),a=s.players[0];\n for(const name of ['B','C','D'])apply(s,null,'join',{name},t);\n const [_,b,c,d]=s.players;\n if(mode==='teams')apply(s,a.token,'team',{id:b.id,team:'A'},t);\n const gps=(p,meters,now,extra={})=>apply(s,p.token,'sync',{loc:{lat:CENTER.lat+meters/111195,lon:CENTER.lon,acc:5,age:0,...extra}},now);\n apply(s,a.token,'start',{hide:1,limit:5,radius:150},t);\n gps(a,0,t);\n apply(s,a.token,'zone',{},t);\n return {s,a,b,c,d,gps,now:t+60000};\n}\ntest('search map shares seekers only, never hidden GPS or zone with seekers',()=>{\n const {s,a,b,c,d,gps,now}=room('teams');\n gps(c,500,now-1000);assert.equal(publicView(s,a,now-1000).players.find(p=>p.id===c.id).loc,null);\n tick(s,now);\n for(const p of [a,b,c,d])gps(p,500,now);\n for(const h of [a,b]){let v=publicView(s,h,now);assert.ok(v.players.find(p=>p.id===c.id).loc);assert.ok(v.players.find(p=>p.id===d.id).loc);}\n for(const q of [c,d]){let v=publicView(s,q,now);assert.equal(v.zone,null);for(const h of [a,b])assert.equal(v.players.find(p=>p.id===h.id).loc,null);assert.equal(v.proximityKnown,null);assert.equal(v.endgame,false);}\n assert.equal(publicView(s,a,now+20001).players.find(p=>p.id===c.id).loc,null);\n});\ntest('dynamic 50 m buffer activates repeatedly and releases only when all are far',()=>{\n const {s,a,b,c,d,gps,now}=room();tick(s,now);assert.equal(ENDGAME_BUFFER,50);\n gps(b,220,now);gps(c,350,now);gps(d,350,now);\n assert.equal(s.endgame,false);assert.equal(s.proximityKnown,true);\n gps(b,199,now+1000);assert.equal(s.endgame,true);assert.equal(s.endgameSerial,1);\n gps(c,100,now+2000);gps(b,300,now+2000);assert.equal(s.endgame,true);assert.equal(s.endgameSerial,1);\n gps(c,205,now+3000);assert.equal(s.endgame,true,'uncertain boundary does not release');\n gps(c,230,now+4000);assert.equal(s.endgame,false);assert.equal(s.endgameSerial,2);\n gps(d,0,now+5000);assert.equal(s.endgame,true);assert.equal(s.endgameSerial,3);\n assert.equal(publicView(s,a,now+5000).endgameSerial,3);\n assert.equal(publicView(s,d,now+5000).endgameSerial,0);\n});\ntest('lost, simulated, inaccurate and expired GPS cannot release an active stop',()=>{\n const {s,b,c,d,gps,now}=room();tick(s,now);\n gps(b,0,now);gps(c,300,now);gps(d,300,now);assert.equal(s.endgame,true);\n apply(s,b.token,'sync',{},now+1);assert.equal(s.endgame,true);assert.equal(s.proximityKnown,false);\n gps(b,400,now+2,{mock:true});assert.equal(s.endgame,true);\n gps(b,400,now+3,{acc:40});assert.equal(s.endgame,true);\n tick(s,now+21000);gps(b,400,now+21000);assert.equal(s.endgame,true);\n gps(c,400,now+21000);gps(d,400,now+21000);assert.equal(s.endgame,false);\n});\ntest('fresh seeker already near at phase transition; next round resets stop',()=>{\n const {s,a,b,gps,now}=room();gps(b,10,now-1000);tick(s,now);assert.equal(s.endgame,true);\n tick(s,now+300000);apply(s,a.token,'next',{},now+300001);\n assert.equal(s.endgame,false);assert.equal(s.endgameSerial,0);assert.equal(s.proximityKnown,false);\n assert.equal(publicView(s,b,now+300001).endgame,false);\n});\n"}''')
+          version=Path('android/app/build.gradle').read_text()
+          if "versionCode 25; versionName '0.4.7'" in version:
+              for name,pairs in changes.items():
+                  current=Path(name).read_text()
+                  for old,new in pairs:
+                      assert new in current, ('0.4.7 is already present but not this exact update',name,old[:80])
+              for name,content in new_files.items():
+                  assert Path(name).read_text()==content, name
+              raise SystemExit(0)
+          assert "versionCode 24; versionName '0.4.6'" in version, 'Install on 0.4.6 only; rollback releases require a separate update.'
+          result={}
+          for name,pairs in changes.items():
+              current=Path(name).read_text()
+              for old,new in pairs:
+                  assert current.count(old)==1, (name,old[:100],current.count(old))
+                  current=current.replace(old,new,1)
+              result[name]=current
+          for name,content in new_files.items():
+              assert not Path(name).exists(), name
+              result[name]=content
+          for name,content in result.items():
+              Path(name).write_text(content,encoding='utf-8')
+          PYCODE
+      - name: Verify game, profiles, cards, investigation, and UI syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test server/*.test.mjs
+          node --check server/worker.mjs
+          node --check server/profile.mjs
+          node --check server/cards.mjs
+          node --check server/investigation.mjs
+          python3 - <<'PY'
+          from pathlib import Path
+          import re,xml.etree.ElementTree as ET
+          s=Path('android/app/src/main/assets/index.html').read_text()
+          Path('/tmp/bunseek-ui.js').write_text(re.search(r'<script>(.*?)</script>',s,re.S)[1])
+          ET.parse('android/app/src/main/AndroidManifest.xml')
+          PY
+          node --check /tmp/bunseek-ui.js
+          git diff --check
+          git add android/app/build.gradle android/app/src/main server/game.mjs server/worker.mjs server/profile.mjs server/profile.test.mjs server/cards.mjs server/cards.test.mjs server/results.test.mjs server/investigation.mjs server/investigation.test.mjs server/practice-cards.test.mjs server/game.test.mjs server/lobby.test.mjs server/locations.test.mjs server/curse-notice.test.mjs server/endgame.test.mjs
+          git diff --cached --check
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Compile Android before deploying
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          gradle -p android --no-daemon :app:assembleDebug
+          git diff --cached --check
+      - name: Deploy compatible Cloudflare Worker
+        working-directory: server
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          npm install --no-package-lock
+          npx wrangler deploy
+      - name: Verify live profile endpoint with propagation retries
+        timeout-minutes: 8
+        env:
+          SERVER: ${{ vars.CITYHUNT_SERVER }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {setTimeout as delay} from 'node:timers/promises';
+          const base=process.env.SERVER;
+          assert.match(base,/^https:\/\/[A-Za-z0-9.-]+$/);
+          const headers={'Cache-Control':'no-cache, no-store, max-age=0','Pragma':'no-cache'};
+          async function check(attempt){
+            const suffix='?verify='+Date.now()+'-'+attempt;
+            const service=await fetch(base+'/'+suffix,{headers,cache:'no-store',signal:AbortSignal.timeout(8000)});
+            assert.equal(service.status,200,'Worker HTTP status');
+            const info=await service.json();
+            assert.equal(info.version,'0.4.7','Worker version not propagated yet');
+            const denied=await fetch(base+'/profile'+suffix,{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({op:'get',key:'invalid'}),signal:AbortSignal.timeout(8000)});
+            assert.equal(denied.status,400,'Invalid credential must be rejected');
+            assert.match((await denied.json()).error,/odzyskiwania/);
+          }
+          let last;
+          for(let attempt=1;attempt<=24;attempt++){
+            try{
+              await check(attempt);
+              last=null;
+              console.log('Live Worker and profile endpoint verified on attempt '+attempt+'.');
+              break;
+            }catch(e){
+              last=e;
+              console.log('Attempt '+attempt+'/24: '+e.message);
+              if(attempt<24)await delay(10000);
+            }
+          }
+          if(last)throw new Error('Worker verification failed after propagation retries: '+last.message);
+          JS
+      - name: Commit and launch signed APK release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if ! git diff --cached --quiet; then
+            git commit -m 'BunSeek 0.4.7 live seekers and dynamic Endgame'
+            git push origin HEAD:main
+          fi
+          gh workflow run release.yml --ref main
