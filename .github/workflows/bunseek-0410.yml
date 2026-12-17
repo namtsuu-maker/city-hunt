@@ -1,0 +1,187 @@
+name: BunSeek 0.4.10
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: cityhunt-release
+  cancel-in-progress: false
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Apply BunSeek 0.4.10
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          import json,hashlib
+          changes=json.loads(r'''{"server/worker.mjs": [["version:'0.4.9'", "version:'0.4.10'"]], "android/app/build.gradle": [["versionCode 27; versionName '0.4.9'", "versionCode 28; versionName '0.4.10'"], [" buildFeatures { buildConfig true }", " androidResources { noCompress += ['mp4'] }\n buildFeatures { buildConfig true }"]], "android/app/src/main/assets/index.html": [["/* This overlay exists only while a private lobby event is playing. */\n#lobbyClipOverlay{position:fixed;inset:0;z-index:2000;display:grid;place-items:center;padding:16px;background:rgba(22,9,29,.84);overflow:hidden}\n#lobbyClipOverlay[hidden]{display:none}\n#lobbyClipHolder{width:100%;display:grid;place-items:center;min-width:0}\n.lobby-clip-card{position:relative;width:min(100%,520px,calc(100dvh - 100px));padding:6px;border-radius:22px;background:#1e1228;border:2px solid #f5b5e3;box-shadow:0 12px 70px #000b,0 0 25px #e990e55c;animation:lobby-clip-in .58s cubic-bezier(.16,.88,.25,1.14) both}\n.lobby-clip-card video{display:block;width:100%;aspect-ratio:1;max-height:calc(100dvh - 116px);object-fit:contain;background:#000;border-radius:15px}\n.lobby-clip-close{position:absolute;z-index:2;right:10px;top:10px;width:40px;height:40px;padding:0;display:grid;place-items:center;border:1px solid #fff9;border-radius:100%;background:#160b22c7;color:#fff;font-size:25px;line-height:1}\n.lobby-clip-fallback{position:absolute;z-index:2;left:50%;top:50%;transform:translate(-50%,-50%);white-space:nowrap;color:#fff;background:#a53780;border:1px solid #fff9}\n.lobby-clip-fallback[hidden]{display:none}\n@keyframes lobby-clip-in{0%{opacity:0;transform:translateY(85vh) rotate(-8deg) scale(.72)}70%{opacity:1;transform:translateY(-13px) rotate(1.5deg) scale(1.025)}100%{opacity:1;transform:none}}\n@media(prefers-reduced-motion:reduce){.lobby-clip-card{animation:none}}\n", ""], ["<div id=\"lobbyClipOverlay\" hidden role=\"dialog\" aria-modal=\"true\" aria-label=\"Filmik\"><div id=\"lobbyClipHolder\"></div></div>\n", ""], ["let lobbyClipRoom='',lobbyClipActive=null,lobbyClipQueue=[],lobbyClipSeen=new Set(),lobbyClipPaused=false;\nfunction lobbyClipStop(advance=true){\n const old=lobbyClipActive;lobbyClipActive=null;\n if(old){clearTimeout(old.timer);old.video.onended=null;old.video.onerror=null;old.video.pause();old.video.removeAttribute('src');old.video.load();}\n $('lobbyClipOverlay').hidden=true;$('lobbyClipHolder').replaceChildren();\n if(advance)lobbyClipNext();\n}\nfunction lobbyClipPlay(item){\n if(lobbyClipActive!==item||lobbyClipPaused)return;\n item.fallback.hidden=true;\n try{const playing=item.video.play();if(playing&&playing.catch)playing.catch(()=>{if(lobbyClipActive===item&&!lobbyClipPaused)item.fallback.hidden=false;});}\n catch(e){if(lobbyClipActive===item&&!lobbyClipPaused)item.fallback.hidden=false;}\n}\nfunction lobbyClipNext(){\n if(lobbyClipActive||lobbyClipPaused||S.phase!=='lobby'||!snap.code)return;\n while(lobbyClipQueue.length){\n  const event=lobbyClipQueue.shift();\n  if(Math.max(0,Number(snap.syncAge)||0)+S.now-event.at>120000)continue;\n  let claimed=true;try{claimed=Native.claimLobbyClip(event.id);}catch(e){/* older preview bridge: session dedup below */}\n  if(!claimed)continue;\n  const card=make('div','','lobby-clip-card'),video=document.createElement('video'),close=button('×',()=>lobbyClipStop()),fallback=button('Odtwórz filmik',()=>lobbyClipActive&&lobbyClipPlay(lobbyClipActive));\n  close.className='lobby-clip-close';close.setAttribute('aria-label','Zamknij filmik');\n  fallback.className='lobby-clip-fallback';fallback.hidden=true;\n  video.src='lobby-surprise.mp4';video.preload='auto';video.playsInline=true;video.setAttribute('playsinline','');video.muted=false;video.volume=1;video.controls=false;\n  const item={id:event.id,video,fallback,timer:null};lobbyClipActive=item;\n  video.onended=()=>{if(lobbyClipActive===item)lobbyClipStop();};\n  video.onerror=()=>{if(lobbyClipActive===item)lobbyClipStop();};\n  card.append(video,close,fallback);$('lobbyClipHolder').replaceChildren(card);$('lobbyClipOverlay').hidden=false;\n  // A damaged or stalled media asset must never trap the player in the overlay.\n  item.timer=setTimeout(()=>{if(lobbyClipActive===item)lobbyClipStop();},45000);\n  lobbyClipPlay(item);return;\n }\n}\nfunction lobbyClipSync(){\n const room=[snap.url,snap.code,S.me].join('|');\n if(room!==lobbyClipRoom||S.phase!=='lobby'||!snap.code){\n  lobbyClipQueue=[];lobbyClipSeen.clear();lobbyClipStop(false);lobbyClipRoom=room;\n }\n if(S.phase!=='lobby'||!snap.code)return;\n for(const e of S.lobbyClips||[]){\n  if(!e||typeof e.id!=='string'||!Number.isFinite(e.at)||lobbyClipSeen.has(e.id))continue;\n  lobbyClipSeen.add(e.id);lobbyClipQueue.push(e);\n }\n lobbyClipNext();\n}\nwindow.lobbyClipPause=()=>{lobbyClipPaused=true;if(lobbyClipActive)lobbyClipActive.video.pause();};\nwindow.lobbyClipResume=()=>{lobbyClipPaused=false;if(lobbyClipActive)lobbyClipPlay(lobbyClipActive);else lobbyClipNext();};\ndocument.addEventListener('visibilitychange',()=>{if(document.hidden)window.lobbyClipPause();else window.lobbyClipResume();});\n", ""], ["S=snap.state||{};lobbyClipSync();endgameDraw();", "S=snap.state||{};endgameDraw();"], ["txt('appVersion','0.4.9')", "txt('appVersion','0.4.10')"]], "android/app/src/main/java/pl/cityhunt/MainActivity.java": [[" WebView web; Updater updater; Handler handler", " WebView web; Updater updater; LobbyMedia lobbyMedia; Handler handler"], ["public void run(){if(web!=null)web.evaluateJavascript(\"window.update", "public void run(){if(lobbyMedia!=null)lobbyMedia.sync();if(web!=null)web.evaluateJavascript(\"window.update"], ["Core.init(this);updater=new Updater(this);", "Core.init(this);updater=new Updater(this);lobbyMedia=new LobbyMedia(this);"], ["s.setJavaScriptEnabled(true);s.setMediaPlaybackRequiresUserGesture(false);", "s.setJavaScriptEnabled(true);"], ["if(web!=null)web.evaluateJavascript(\"window.lobbyClipResume && window.lobbyClipResume()\",null);", "if(lobbyMedia!=null)lobbyMedia.resume();"], ["if(web!=null)web.evaluateJavascript(\"window.lobbyClipPause && window.lobbyClipPause()\",null);", "if(lobbyMedia!=null)lobbyMedia.pause();"], ["@Override protected void onDestroy(){if(clickPool", "@Override protected void onDestroy(){if(lobbyMedia!=null)lobbyMedia.destroy();if(clickPool"], [" @JavascriptInterface public boolean claimLobbyClip(String id){\n  if(id==null||!id.matches(\"[0-9a-fA-F-]{36}\"))return false;\n  synchronized(Core.class){\n   try{\n    SharedPreferences seen=getSharedPreferences(\"cityhunt_lobby_media\",MODE_PRIVATE);\n    JSONArray prev=new JSONArray(seen.getString(\"seen\",\"[]\"));\n    for(int i=0;i<prev.length();i++)if(id.equals(prev.optString(i)))return false;\n    JSONArray next=new JSONArray();\n    for(int i=Math.max(0,prev.length()-127);i<prev.length();i++)next.put(prev.optString(i));\n    next.put(id);\n    return seen.edit().putString(\"seen\",next.toString()).commit();\n   }catch(Exception e){return false;}\n  }\n }\n", ""], ["runOnUiThread(()->{if(isFinishing()||isDestroyed())return;new AlertDialog.Builder(MainActivity.this).setTitle(\"Kod pokoju\").setMessage(code+\"\\n\\nWyślij ten kod pozostałym graczom.\").setPositiveButton(\"Kopiuj\",(dialog,which)->copyCode()).setNegativeButton(\"Zamknij\",null).show();});", "runOnUiThread(()->{if(isFinishing()||isDestroyed())return;if(lobbyMedia!=null){lobbyMedia.sync();lobbyMedia.afterPlayback(()->showRoomCode(code));}else showRoomCode(code);});"], [" void startTracking(){", " private void showRoomCode(String code){\n  if(isFinishing()||isDestroyed()||!code.equals(Core.get(\"code\"))||!\"lobby\".equals(Core.state.optString(\"phase\")))return;\n  new AlertDialog.Builder(this).setTitle(\"Kod pokoju\").setMessage(code+\"\\n\\nWyślij ten kod pozostałym graczom.\").setPositiveButton(\"Kopiuj\",(dialog,which)->{android.content.ClipboardManager cm=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);cm.setPrimaryClip(ClipData.newPlainText(\"Kod pokoju\",code));}).setNegativeButton(\"Zamknij\",null).show();\n }\n void startTracking(){"]]}''')
+          new_files=json.loads(r'''{"android/app/src/main/java/pl/cityhunt/LobbyMedia.java": "package pl.cityhunt;\n\nimport android.app.Dialog;\nimport android.content.Context;\nimport android.content.SharedPreferences;\nimport android.content.res.AssetFileDescriptor;\nimport android.graphics.Color;\nimport android.graphics.SurfaceTexture;\nimport android.graphics.drawable.ColorDrawable;\nimport android.graphics.drawable.GradientDrawable;\nimport android.media.AudioAttributes;\nimport android.media.MediaPlayer;\nimport android.os.Handler;\nimport android.os.Looper;\nimport android.os.SystemClock;\nimport android.util.Log;\nimport android.view.Gravity;\nimport android.view.Surface;\nimport android.view.TextureView;\nimport android.view.View;\nimport android.view.Window;\nimport android.view.WindowManager;\nimport android.view.animation.OvershootInterpolator;\nimport android.widget.FrameLayout;\nimport android.widget.TextView;\nimport android.widget.Toast;\nimport org.json.JSONArray;\nimport org.json.JSONObject;\nimport java.util.ArrayDeque;\nimport java.util.HashSet;\n\n/** Native, foreground-only lobby media playback. All methods run on the main thread. */\nfinal class LobbyMedia {\n private final MainActivity activity;\n private final Handler handler=new Handler(Looper.getMainLooper());\n private final SharedPreferences prefs;\n private final ArrayDeque<String> pending=new ArrayDeque<>();\n private final HashSet<String> observed=new HashSet<>();\n private String room=\"\";\n private boolean foreground=false;\n private Item active;\n private Runnable deferred;\n\n private static final class Item {\n  final String id;\n  Dialog dialog;\n  MediaPlayer player;\n  Surface surface;\n  boolean prepared=false, started=false;\n  Runnable timeout;\n  Item(String id){this.id=id;}\n }\n LobbyMedia(MainActivity activity){\n  this.activity=activity;\n  prefs=activity.getSharedPreferences(\"cityhunt_native_lobby_media\",Context.MODE_PRIVATE);\n }\n private int dp(float value){return Math.round(value*activity.getResources().getDisplayMetrics().density);}\n private boolean consumed(String id){\n  try{JSONArray a=new JSONArray(prefs.getString(\"seen\",\"[]\"));for(int i=0;i<a.length();i++)if(id.equals(a.optString(i)))return true;}catch(Exception ignored){}\n  return false;\n }\n private void remember(String id){\n  if(consumed(id))return;\n  try{\n   JSONArray a=new JSONArray(prefs.getString(\"seen\",\"[]\")),n=new JSONArray();\n   for(int i=Math.max(0,a.length()-127);i<a.length();i++)n.put(a.optString(i));\n   n.put(id);prefs.edit().putString(\"seen\",n.toString()).apply();\n  }catch(Exception ignored){}\n }\n void resume(){foreground=true;sync();if(active!=null)start(active);}\n void pause(){\n  foreground=false;\n  if(active!=null&&active.prepared&&active.player!=null)try{active.player.pause();}catch(Exception ignored){}\n }\n void destroy(){foreground=false;pending.clear();deferred=null;dispose();handler.removeCallbacksAndMessages(null);}\n void afterPlayback(Runnable action){\n  if(active!=null||!pending.isEmpty())deferred=action;\n  else if(foreground)action.run();\n  else deferred=action;\n }\n void sync(){\n  JSONObject s=Core.state;\n  String code=Core.get(\"code\"), key=Core.get(\"url\")+\"|\"+code+\"|\"+s.optString(\"me\");\n  boolean lobby=!code.isEmpty()&&\"lobby\".equals(s.optString(\"phase\"))&&!Core.sessionInvalid;\n  if(!lobby||!key.equals(room)){\n   pending.clear();observed.clear();deferred=null;dispose();room=key;\n  }\n  if(!lobby||!foreground)return;\n  long age=Core.lastContact==0?Long.MAX_VALUE:Math.max(0,SystemClock.elapsedRealtime()-Core.lastContact);\n  long serverNow=s.optLong(\"now\",0);\n  JSONArray events=s.optJSONArray(\"lobbyClips\");\n  if(events!=null&&age<=120000&&serverNow>0){\n   for(int i=0;i<events.length();i++){\n    JSONObject e=events.optJSONObject(i);if(e==null)continue;\n    String id=e.optString(\"id\");long at=e.optLong(\"at\",0);\n    if(!id.matches(\"[0-9a-fA-F-]{36}\")||at<=0||at>serverNow||serverNow-at+age>120000)continue;\n    if(observed.add(id)&&!consumed(id))pending.addLast(id);\n   }\n  }\n  pump();\n }\n private void pump(){\n  if(!foreground||active!=null||activity.isFinishing()||activity.isDestroyed())return;\n  if(!pending.isEmpty()){show(pending.removeFirst());return;}\n  if(deferred!=null){Runnable action=deferred;deferred=null;action.run();}\n }\n private GradientDrawable background(int color,int border){\n  GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(20));d.setStroke(dp(2),border);return d;\n }\n private void show(String id){\n  final Item item=new Item(id);active=item;\n  try{\n   Dialog dialog=new Dialog(activity,android.R.style.Theme_Material_NoActionBar);item.dialog=dialog;\n   dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);\n   FrameLayout root=new FrameLayout(activity);root.setBackgroundColor(0xe622091d);\n   FrameLayout card=new FrameLayout(activity);card.setBackground(background(0xff21122b,0xffefb5df));card.setPadding(dp(6),dp(6),dp(6),dp(6));card.setElevation(dp(14));\n   int screenW=activity.getResources().getDisplayMetrics().widthPixels,screenH=activity.getResources().getDisplayMetrics().heightPixels;\n   int size=Math.max(dp(120),Math.min(dp(520),Math.min(screenW-dp(34),screenH-dp(100))));\n   FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(size,size,Gravity.CENTER);root.addView(card,cp);\n   TextureView texture=new TextureView(activity);texture.setOpaque(true);card.addView(texture,new FrameLayout.LayoutParams(-1,-1));\n   TextView close=new TextView(activity);close.setText(\"×\");close.setTextColor(Color.WHITE);close.setTextSize(27);close.setGravity(Gravity.CENTER);close.setContentDescription(\"Zamknij filmik\");close.setBackground(background(0xdd321a38,0xffe6c6df));\n   FrameLayout.LayoutParams xp=new FrameLayout.LayoutParams(dp(42),dp(42),Gravity.TOP|Gravity.RIGHT);xp.setMargins(0,dp(8),dp(8),0);card.addView(close,xp);\n   close.setOnClickListener(v->{if(active==item){remember(item.id);finish(item);}});\n   texture.setSurfaceTextureListener(new TextureView.SurfaceTextureListener(){\n    @Override public void onSurfaceTextureAvailable(SurfaceTexture st,int w,int h){prepare(item,st);}\n    @Override public void onSurfaceTextureSizeChanged(SurfaceTexture st,int w,int h){}\n    @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture st){return true;}\n    @Override public void onSurfaceTextureUpdated(SurfaceTexture st){}\n   });\n   dialog.setContentView(root);dialog.setCancelable(true);dialog.setCanceledOnTouchOutside(false);\n   dialog.setOnCancelListener(d->{if(active==item){remember(item.id);finish(item);}});\n   dialog.setOnDismissListener(d->{if(active==item){remember(item.id);finish(item);}});\n   Window window=dialog.getWindow();if(window==null)throw new IllegalStateException(\"No dialog window\");\n   window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);window.setWindowAnimations(0);\n   card.setTranslationY(screenH*.8f);card.setRotation(-7);card.setScaleX(.78f);card.setScaleY(.78f);card.setAlpha(0f);\n   dialog.show();if(active!=item)return;window.setLayout(-1,-1);\n   card.animate().translationY(0).rotation(0).scaleX(1).scaleY(1).alpha(1).setDuration(580).setInterpolator(new OvershootInterpolator(.9f)).start();\n   item.timeout=()->{if(active==item){if(!item.started)failure(item,\"timeout\");else finish(item);}};handler.postDelayed(item.timeout,45000);\n  }catch(Exception e){failure(item,e.toString());}\n }\n private void prepare(Item item,SurfaceTexture texture){\n  if(active!=item||item.player!=null)return;\n  try(AssetFileDescriptor fd=activity.getResources().openRawResourceFd(R.raw.lobby_surprise)){\n   if(fd==null)throw new IllegalStateException(\"Missing local media\");\n   item.surface=new Surface(texture);\n   MediaPlayer player=new MediaPlayer();item.player=player;\n   player.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build());\n   player.setDataSource(fd.getFileDescriptor(),fd.getStartOffset(),fd.getLength());\n   player.setSurface(item.surface);player.setVolume(1f,1f);\n   player.setOnPreparedListener(mp->{if(active==item){item.prepared=true;start(item);}});\n   player.setOnCompletionListener(mp->{if(active==item){remember(item.id);finish(item);}});\n   player.setOnErrorListener((mp,what,extra)->{if(active==item)failure(item,\"MediaPlayer error \"+what+\"/\"+extra);return true;});\n   player.prepareAsync();\n  }catch(Exception e){failure(item,e.toString());}\n }\n private void start(Item item){\n  if(active!=item||!foreground||!item.prepared||item.player==null)return;\n  try{\n   if(!item.player.isPlaying())item.player.start();\n   if(!item.started){item.started=true;remember(item.id);}\n  }catch(Exception e){failure(item,e.toString());}\n }\n private void failure(Item item,String detail){\n  if(active!=item)return;\n  Log.w(\"BunSeekMedia\",detail);\n  if(foreground)Toast.makeText(activity,\"Nie udało się odtworzyć filmiku (\"+detail+\").\",Toast.LENGTH_LONG).show();\n  finish(item);\n }\n private void finish(Item item){\n  if(active!=item)return;\n  dispose();handler.post(()->sync());\n }\n private void dispose(){\n  Item item=active;active=null;if(item==null)return;\n  if(item.timeout!=null)handler.removeCallbacks(item.timeout);\n  if(item.player!=null)try{item.player.release();}catch(Exception ignored){}\n  if(item.surface!=null)try{item.surface.release();}catch(Exception ignored){}\n  if(item.dialog!=null)try{item.dialog.setOnDismissListener(null);item.dialog.dismiss();}catch(Exception ignored){}\n }\n}\n"}''')
+          source=Path('android/app/src/main/assets/lobby-surprise.mp4')
+          asset=Path('android/app/src/main/res/raw/lobby_surprise.mp4')
+          expected='c9bb18e6a7b762c1275a69e0fe719e26e7893d568afe42fff15c1459c3e75810'
+          def verify_media(path):
+              assert path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest()==expected, ('Missing/wrong media',str(path))
+          version=Path('android/app/build.gradle').read_text()
+          if "versionCode 28; versionName '0.4.10'" in version:
+              for name,pairs in changes.items():
+                  current=Path(name).read_text()
+                  for old,new in pairs:
+                      if new: assert new in current, ('0.4.10 already exists but differs',name,old[:80])
+                      else: assert old not in current, ('Old player remains',name)
+              for name,content in new_files.items():
+                  assert Path(name).read_text()==content, name
+              verify_media(asset)
+              assert not source.exists()
+              raise SystemExit(0)
+          assert "versionCode 27; versionName '0.4.9'" in version, 'Run BunSeek 0.4.9 first.'
+          verify_media(source)
+          assert not asset.exists()
+          result={}
+          for name,pairs in changes.items():
+              current=Path(name).read_text()
+              for old,new in pairs:
+                  assert current.count(old)==1, (name,old[:100],current.count(old))
+                  current=current.replace(old,new,1)
+              result[name]=current
+          for name,content in new_files.items():
+              assert not Path(name).exists(), name
+              result[name]=content
+          for name,content in result.items():
+              Path(name).write_text(content,encoding='utf-8')
+          asset.parent.mkdir(parents=True,exist_ok=True)
+          source.rename(asset)
+          verify_media(asset)
+          PYCODE
+      - name: Verify game, profiles, cards, investigation, and UI syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test server/*.test.mjs
+          node --check server/worker.mjs
+          node --check server/profile.mjs
+          node --check server/cards.mjs
+          node --check server/investigation.mjs
+          python3 - <<'PY'
+          from pathlib import Path
+          import re,xml.etree.ElementTree as ET
+          s=Path('android/app/src/main/assets/index.html').read_text()
+          Path('/tmp/bunseek-ui.js').write_text(re.search(r'<script>(.*?)</script>',s,re.S)[1])
+          ET.parse('android/app/src/main/AndroidManifest.xml')
+          PY
+          node --check /tmp/bunseek-ui.js
+          git diff --check
+          git add android/app/build.gradle android/app/src/main server/game.mjs server/worker.mjs server/profile.mjs server/profile.test.mjs server/cards.mjs server/cards.test.mjs server/results.test.mjs server/investigation.mjs server/investigation.test.mjs server/practice-cards.test.mjs server/game.test.mjs server/lobby.test.mjs server/locations.test.mjs server/curse-notice.test.mjs server/endgame.test.mjs server/lobby-clip.test.mjs
+          git diff --cached --check
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Compile Android before deploying
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          gradle -p android --no-daemon :app:assembleDebug
+          git diff --cached --check
+      - name: Deploy compatible Cloudflare Worker
+        working-directory: server
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          npm install --no-package-lock
+          npx wrangler deploy
+      - name: Verify live profile endpoint with propagation retries
+        timeout-minutes: 8
+        env:
+          SERVER: ${{ vars.CITYHUNT_SERVER }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {setTimeout as delay} from 'node:timers/promises';
+          const base=process.env.SERVER;
+          assert.match(base,/^https:\/\/[A-Za-z0-9.-]+$/);
+          const headers={'Cache-Control':'no-cache, no-store, max-age=0','Pragma':'no-cache'};
+          async function check(attempt){
+            const suffix='?verify='+Date.now()+'-'+attempt;
+            const service=await fetch(base+'/'+suffix,{headers,cache:'no-store',signal:AbortSignal.timeout(8000)});
+            assert.equal(service.status,200,'Worker HTTP status');
+            const info=await service.json();
+            assert.equal(info.version,'0.4.10','Worker version not propagated yet');
+            const denied=await fetch(base+'/profile'+suffix,{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({op:'get',key:'invalid'}),signal:AbortSignal.timeout(8000)});
+            assert.equal(denied.status,400,'Invalid credential must be rejected');
+            assert.match((await denied.json()).error,/odzyskiwania/);
+          }
+          let last;
+          for(let attempt=1;attempt<=24;attempt++){
+            try{
+              await check(attempt);
+              last=null;
+              console.log('Live Worker and profile endpoint verified on attempt '+attempt+'.');
+              break;
+            }catch(e){
+              last=e;
+              console.log('Attempt '+attempt+'/24: '+e.message);
+              if(attempt<24)await delay(10000);
+            }
+          }
+          if(last)throw new Error('Worker verification failed after propagation retries: '+last.message);
+          JS
+      - name: Verify live lobby synchronization
+        timeout-minutes: 2
+        env:
+          SERVER: ${{ vars.CITYHUNT_SERVER }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const base=process.env.SERVER;
+          const post=async(path,b)=>{
+            const r=await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b),signal:AbortSignal.timeout(10000)});
+            assert.equal(r.status,200);const data=await r.json();assert.ok(!data.error,data.error);return data;
+          };
+          let host,guest,solo;
+          try{
+            host=await post('/create',{name:'BunSeek test',capacity:2});
+            guest=await post('/room',{action:'join',code:host.code,name:'yUtO'});
+            assert.equal(guest.state.players[1].name,'yUtO');
+            assert.equal(guest.state.lobbyClips.length,1);
+            const view=await post('/room',{action:'sync',code:host.code,token:host.token});
+            assert.deepEqual(view.state.lobbyClips,guest.state.lobbyClips);
+            solo=await post('/create',{name:'Yuto',capacity:2});
+            assert.equal(solo.state.lobbyClips.length,1);
+            console.log('Live lobby event verified for host creation, joining player, and existing players.');
+          }finally{
+            for(const p of [guest,host,solo])if(p)try{await post('/room',{action:'leave',code:p.code,token:p.token});}catch{}
+          }
+          JS
+      - name: Commit and launch signed APK release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if ! git diff --cached --quiet; then
+            git commit -m 'BunSeek 0.4.10'
+            git push origin HEAD:main
+          fi
+          gh workflow run release.yml --ref main
