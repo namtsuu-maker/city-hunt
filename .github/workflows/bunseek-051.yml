@@ -1,0 +1,488 @@
+name: BunSeek 0.5.1
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: cityhunt-release
+  cancel-in-progress: false
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Apply BunSeek 0.5.1 - part 1
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'BUNSEEK_PY'
+          from pathlib import Path
+          import hashlib,json
+          def digest(text):
+              return hashlib.sha256(text.encode('utf-8')).hexdigest()
+          def patch(filename,base,updated,edits):
+              path=Path(filename)
+              current=path.read_text(encoding='utf-8') if path.exists() else ''
+              if digest(current)==updated:
+                  print(filename,'already at 0.5.1')
+                  return
+              if digest(current)!=base:
+                  raise SystemExit('Unexpected base for '+filename+' (expected 0.5.0). No changes pushed.')
+              for start,end,content in reversed(edits):
+                  current=current[:start]+content+current[end:]
+              if digest(current)!=updated:
+                  raise SystemExit('Failed to validate '+filename)
+              path.write_text(current,encoding='utf-8')
+              print(filename,'verified')
+          patch('android/app/build.gradle',
+            '118a17b908c35ed3c6c277531f72bda4ef88485c8ab97b938060b898fac0514e',
+            '937e8b72f5951cace41e3c5fd98af5ccc494a9b18107942ca5f970378cfd86ad',[
+              (108,200,"  applicationId 'pl.cityhunt'; minSdk 26; targetSdk 35; versionCode 30; versionName '0.5.1'\n"),
+          ])
+          patch('android/app/src/main/AndroidManifest.xml',
+            'f9b53567d0714217c5ae04c99d6fa48f1b4dd200116d66f1cc0607ce601ace76',
+            'efc63804ca97a96e55c852770b5c24d1d85934b5f70c0a09288abbe026cbacbe',[
+              (134,134,' <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />\n'),
+          ])
+          patch('android/app/src/main/assets/index.html',
+            'f9bf5d6f99161d68d4fc121c0cf1359b011e51553b8c06f5124e203b49fc45ab',
+            '88b4f747ab868c4a15bfab385916e0edfeca07a0798cb9def277cd556648d9f2',[
+              (40729,40751,' .net-diagnostics{margin-top:7px;border-top:1px solid var(--line,#d9d4db);padding-top:6px;font-size:12px}\n .net-diagnostics summary{cursor:pointer;font-weight:600;min-height:26px;display:list-item}\n .net-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;padding:4px 0}\n .net-grid span{display:block;color:var(--muted);font-size:11px}\n .net-grid strong{display:block;font-weight:600;overflow-wrap:anywhere}\n .presence{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600}\n .presence:before{content:"";width:8px;height:8px;display:inline-block;background:currentColor;border-radius:50%}\n .presence[data-status=online]{color:#16803c}\n .presence[data-status=waiting]{color:#a76b17}\n .presence[data-status=offline]{color:#d24458}\n .presence[data-status=unknown],.presence[data-status=left]{color:var(--muted)}\n .host-status{font-size:13px;margin:9px 0;color:var(--muted)}\n #hostChangeText{font-weight:600;color:var(--ink)}\n #recoverSession{width:100%;margin-top:7px}\n </style></head><body>\n'),
+              (40986,41390,'<div id="connectionBox" class="connection-box hidden" data-state="waiting"><div class="connection-row"><span class="connection-dot" aria-hidden="true"></span><strong id="connectionTitle" role="status">Łączenie…</strong><button onclick="Native.syncNow()" id="syncNow">Odśwież</button></div><small id="connectionDetails"></small><small id="actionProgress" class="hidden">Wysyłanie polecenia…</small><button id="recoverSession" class="hidden" onclick="resumeRoom(true)">Odzyskaj pokój z profilu</button><details class="net-diagnostics"><summary>Diagnostyka połączenia i GPS</summary><div class="net-grid"><div><span>Internet telefonu</span><strong id="diagNetwork">—</strong></div><div><span>Serwer gry</span><strong id="diagServer">—</strong></div><div><span>Dokładność GPS</span><strong id="diagGps">—</strong></div><div><span>Śledzenie lokalizacji</span><strong id="diagTracking">—</strong></div><div><span>Następna próba</span><strong id="diagRetry">—</strong></div><div><span>Powiadomienia</span><strong id="diagNotice">—</strong></div></div></details></div>\n'),
+              (43232,43232,'div id="resumeEntry" class="hidden"><button style="width:100%;margin-top:8px" onclick="resumeRoom(false)">Wróć do gry z profilem</button><small>Odzyskuje miejsce, rolę i stan gry przypisane do Twojego profilu. Wymaga kodu pokoju.</small></div><'),
+              (44259,44259,'hostStatus" class="host-status"><span id="hostName"></span><div id="hostChangeText" aria-live="polite"></div></div><div id="'),
+              (51107,51109,'resetLocalSession'),
+              (51110,51119,')">'),
+              (51122,51122,'ń lokal'),
+              (51124,51125,''),
+              (51131,51220,''),
+              (61494,61494,"function resumeRoom(saved){\n const code=(saved?snap.code:val('codeInput')).replace(/[\\s-]/g,'').toUpperCase();\n if(!/^[A-F0-9]{8}$/.test(code)){alert('Wpisz poprawny kod pokoju.');return;}\n if(!confirm('Odzyskać swoje miejsce w tym pokoju? Poprzednie urządzenie straci dostęp do tej sesji.'))return;\n send('resume',{url:saved?snap.url:val('url'),code});\n}\nfunction resetLocalSession(){\n if(!confirm('Usunąć sesję z telefonu? W aktywnej grze miejsce pozostanie zajęte. Zapisany profil może je odzyskać.'))return;\n if(snap.code)$('codeInput').value=snap.code;\n Native.reset();\n}\n"),
+              (118325,118800,"function presenceLabel(p){\n const current=snap.syncAge>=0&&snap.syncAge<=20000&&!snap.sessionInvalid&&snap.network!=='offline';\n const status=current?(p.presence||'unknown'):'unknown';\n return [status,({online:'Połączony',waiting:'Czekamy na połączenie',offline:'Rozłączony',unknown:'Brak aktualnych danych',left:'Opuścił pokój'})[status]||'Brak danych'];\n}\nfunction drawProfilePlayers(){\n const list=$('players');list.replaceChildren();\n for(const p of S.players||[]){\n  const row=make('div','','profile-roster');if(p.avatar)row.append(profileArt(p.avatar,p.frame));\n  const detail=make('div','','profile-roster-info');\n  detail.append(make('strong',p.name+(p.id===S.me?' (Ty)':'')+(p.id===S.hostId||(S.host&&p.id===S.me)?' · Host':'')+(S.settings?.mode==='teams'?' · '+teamLabel(p.team):'')));\n  if(p.title)detail.append(make('small',profileTitleName(p.title)));\n  const [status,label]=presenceLabel(p),notice=make('span',label,'presence');notice.dataset.status=status;detail.append(notice);\n  row.append(detail);list.append(row);\n }\n}\nfunction drawHostStatus(){\n const host=(S.players||[]).find(p=>p.id===S.hostId||(S.host&&p.id===S.me));\n txt('hostName',host?'Gospodarz: '+host.name+(host.id===S.me?' (Ty)':'')+' · '+presenceLabel(host)[1]:'');\n const change=S.hostChange;\n const message=host&&change?.host===host.id&&S.now-change.at+Math.max(0,snap.syncAge)<30000?\n  change.reason==='offline'?'Przekazano hosta po utracie połączenia.':'Przekazano hosta po opuszczeniu pokoju.':'';\n if($('hostChangeText').textContent!==message)txt('hostChangeText',message);\n}\n"),
+              (122153,122154,'1'),
+              (122206,122206," show('resumeEntry',!!snap.profile?.hasKey);\n"),
+              (122421,122421," const net=snap.network||'unknown',offline=net==='offline';\n"),
+              (122509,122866," if(invalid){state='lost';title='Sesja wygasła lub jest nieprawidłowa';detail=snap.profile?.hasKey&&snap.profile?.official?'Spróbuj odzyskać pokój z profilu. Jeśli pokój został usunięty, utwórz nowy.':'Odśwież. Jeśli pokój wygasł, usuń lokalną sesję w zakładce Gra.';}\n else if(offline){state='lost';title='Brak internetu';detail='Zachowano miejsce w pokoju. Po powrocie sieci aplikacja spróbuje połączyć się ponownie.';}\n else if(err||age>20000){state='lost';title='Utracono połączenie';detail=(age<0?'Odzyskiwanie zapisanej sesji.':'Ostatnia synchronizacja: '+seconds+' s temu.')+' Ponawianie automatyczne.';}\n"),
+              (122987,123373," if(err&&!invalid&&!offline)detail+=' '+err;\n if(state==='lost'&&!invalid&&!offline&&snap.retryMs>0)detail+=' Następna próba za około '+Math.ceil(snap.retryMs/1000)+' s.';\n $('connectionBox').dataset.state=state;\n if($('connectionTitle').textContent!==title)txt('connectionTitle',title);\n if($('connectionDetails').textContent!==detail)txt('connectionDetails',detail);\n show('actionProgress',!!snap.actionBusy);\n show('recoverSession',invalid&&!!snap.profile?.hasKey&&!!snap.profile?.official);\n $('recoverSession').disabled=!!snap.actionBusy||offline;\n txt('diagNetwork',({online:'Dostępny',offline:'Brak połączenia',limited:'Ograniczony dostęp',unknown:'Nieznany'})[net]||'Nieznany');\n txt('diagServer',invalid?'Sesja niedostępna':state==='ok'?seconds+' s temu':age<0?'Jeszcze brak kontaktu':seconds+' s od kontaktu');\n let g=snap.gps;\n txt('diagGps',!snap.tracking?'Wyłączony':snap.gpsIssue?snap.gpsIssue:!g?'Czekam na pomiar':g.mock?'Symulacja':g.age>20000?'Nieaktualny':'±'+Math.round(g.acc)+' m · '+Math.floor(g.age/1000)+' s');\n txt('diagTracking',snap.tracking?'Aktywne':snap.trackingWanted?'Oczekiwanie lub wznów GPS':'Wyłączone');\n txt('diagRetry',invalid?'Wymaga reakcji':offline?'Po powrocie sieci':snap.retryMs>0?'Za '+Math.ceil(snap.retryMs/1000)+' s':'Automatycznie');\n txt('diagNotice',snap.notifications===undefined?'Sprawdź w Androidzie':snap.notifications?'Włączone':'Wyłączone w Androidzie');\n"),
+              (131849,131938,"function validLink(){return snap.syncAge>=0&&snap.syncAge<=20000&&!snap.sessionInvalid&&snap.network!=='offline';}\n"),
+              (140979,140979,'(snap.trackingWanted?'),
+              (140984,140995,'oc'),
+              (140996,140998,'eku'),
+              (140999,141003,'e na wznowienie. W razie potrzeby w'),
+              (141007,141011," go ponownie.':'GPS wyłączony · synchronizacja pokoju działa przy otwartej aplikacji')"),
+              (141674,141674,'();drawHostStatus'),
+              (143579,143579,',p.presence'),
+              (143580,143580,'),S.hostId,validLink('),
+          ])
+          patch('android/app/src/main/java/pl/cityhunt/ConnectionNotice.java',
+            'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+            '11d3b16ad0f453c85e926f883f22b0dd8a2caf58423bb24fbd61374dbc38e6f3',[
+              (0,0,'package pl.cityhunt;\n\nimport android.app.Notification;\nimport android.app.NotificationChannel;\nimport android.app.NotificationManager;\nimport android.app.PendingIntent;\nimport android.content.Context;\nimport android.content.Intent;\nimport android.os.Build;\n\n/** Warn once per outage while the user has explicitly enabled background tracking. */\nfinal class ConnectionNotice {\n private static final String CHANNEL="room_connection";\n private static final int ID=51;\n private static boolean shown=false,initialized=false;\n static synchronized void clear(Context c){\n  if(c==null||(!shown&&initialized))return;\n  try{c.getSystemService(NotificationManager.class).cancel(ID);}catch(RuntimeException ignored){}\n  shown=false;initialized=true;\n }\n static synchronized void check(Context c){\n  if(c==null)return;\n  if(!Core.tracking||!Core.wantsTracking()||Core.sessionInvalid||!GpsPolicy.inRound(Core.state.optString("phase"))){\n   clear(c);return;\n  }\n  long age=Core.syncAge();\n  if(age<0||age<=20000){clear(c);return;}\n  if(shown)return;\n  try{\n   if(Build.VERSION.SDK_INT>=33&&c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)return;\n   NotificationManager nm=c.getSystemService(NotificationManager.class);\n   NotificationChannel channel=new NotificationChannel(CHANNEL,"BunSeek — połączenie",NotificationManager.IMPORTANCE_DEFAULT);\n   nm.createNotificationChannel(channel);\n   if(!nm.areNotificationsEnabled()||nm.getNotificationChannel(CHANNEL).getImportance()==NotificationManager.IMPORTANCE_NONE)return;\n   PendingIntent open=PendingIntent.getActivity(c,ID,new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);\n   String detail="Próbujemy odzyskać połączenie. Stan rundy może być nieaktualny. Otwórz grę, aby sprawdzić.";\n   Notification n=new Notification.Builder(c,CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_alert).setContentTitle("BunSeek — brak kontaktu z pokojem").setContentText(detail).setStyle(new Notification.BigTextStyle().bigText(detail)).setContentIntent(open).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).build();\n   nm.notify(ID,n);shown=true;initialized=true;\n  }catch(RuntimeException ignored){}\n }\n}\n'),
+          ])
+
+          BUNSEEK_PY
+      - name: Apply BunSeek 0.5.1 - part 2
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'BUNSEEK_PY'
+          from pathlib import Path
+          import hashlib,json
+          def digest(text):
+              return hashlib.sha256(text.encode('utf-8')).hexdigest()
+          def patch(filename,base,updated,edits):
+              path=Path(filename)
+              current=path.read_text(encoding='utf-8') if path.exists() else ''
+              if digest(current)==updated:
+                  print(filename,'already at 0.5.1')
+                  return
+              if digest(current)!=base:
+                  raise SystemExit('Unexpected base for '+filename+' (expected 0.5.0). No changes pushed.')
+              for start,end,content in reversed(edits):
+                  current=current[:start]+content+current[end:]
+              if digest(current)!=updated:
+                  raise SystemExit('Failed to validate '+filename)
+              path.write_text(current,encoding='utf-8')
+              print(filename,'verified')
+          patch('android/app/src/main/java/pl/cityhunt/Core.java',
+            '622bec0616302bcd89897c72346bb2992b1a3a4c67b82f39ff6ddbff4c3fff4e',
+            'd3f11457e28835aecb21498edfa987bd5a95954d275861987c992a23f4822186',[
+              (243,523,' static final ExecutorService queue=Executors.newSingleThreadExecutor();\n static volatile JSONObject state=new JSONObject(); static volatile Location location;\n static volatile String error=""; static volatile boolean tracking=false; static android.content.SharedPreferences prefs;\n'),
+              (860,860,' static long syncAge(){return lastContact==0?-1:Math.max(0,SystemClock.elapsedRealtime()-lastContact);}\n static boolean canAct(){return RecoveryPolicy.canAct(syncAge(),sessionInvalid,NetworkWatch.offline(),connectionError);}\n static boolean isEntry(String action){return "create".equals(action)||"join".equals(action)||"resume".equals(action);}\n static boolean savedSession(){return RecoveryPolicy.usableSession(get("token"),get("code"));}\n static boolean wantsTracking(){return !get("token").isEmpty()&&get("token").equals(get("tracking_token"));}\n static boolean rememberTracking(){return savedSession()&&prefs.edit().putString("tracking_token",get("token")).commit();}\n static void forgetTracking(){prefs.edit().remove("tracking_token").commit();location=null;}\n static void stopTracking(){forgetTracking();if(appContext!=null)try{appContext.stopService(new Intent(appContext,TrackingService.class));}catch(RuntimeException ignored){}}\n static boolean shouldRestoreTracking(){\n  return RecoveryPolicy.restoreGps(get("token"),get("tracking_token"),syncAge(),sessionInvalid,NetworkWatch.offline(),connectionError,state.optString("phase"),tracking);\n }\n'),
+              (992,1084,'  if(!tracking||!wantsTracking()||appContext==null||!GpsPolicy.inRound(state.optString("phase")))return null;\n'),
+              (1440,1523,'  if(!savedSession()||actionBusy.get()||(!manual&&sessionInvalid))return;\n  if(NetworkWatch.offline()){if(!sessionInvalid)connectionError="Telefon nie ma połączenia z internetem.";return;}\n'),
+              (1677,1953,'  queue.execute(()->{boolean ok=false;try{\n   if(token.equals(get("token"))&&!token.isEmpty())ok=request("sync",obj());else ok=true;\n  }finally{syncGate.finish(SystemClock.elapsedRealtime(),ok);if(lock!=null)try{if(lock.isHeld())lock.release();}catch(RuntimeException ignored){}}});\n'),
+              (1956,2244,' static synchronized void init(Context c){\n  if(prefs!=null)return;\n  appContext=c.getApplicationContext();prefs=appContext.getSharedPreferences("cityhunt",0);NetworkWatch.start(appContext);\n }\n static String get(String k){return prefs.getString(k,k.equals("url")?BuildConfig.DEFAULT_SERVER:"");}\n static JSONObject obj(){return new JSONObject();}\n'),
+              (2650,2650,' static void invalidate(String msg){\n  sessionInvalid=true;connectionError=msg;ConnectionNotice.clear(appContext);FieldNotice.clear(appContext);EndgameNotice.clear(appContext);stopTracking();\n }\n'),
+              (2702,2702,'\n  '),
+              (2715,2721,'"sync"'),
+              (2729,2737,'action),create="create".equals(action),entry=isEntry(action);\n  '),
+              (2741,2741,'\n   if(NetworkWatch.offline())throw new IOException("Telefon nie ma połączenia z internetem.");\n   if(!sync&&!entry&&!canAct()){\n    error="Najpierw odzyskaj połączenie z pokojem. Polecenie nie zostało wysłane.";return false;\n   }\n   '),
+              (2764,2764,'\n   '),
+              (2882,2953,'\n   if(entry'),
+              (2983,3028,'\n   if("resume"'),
+              (3036,3106,'action)'),
+              (3108,3112,'!b.has("profileKey"))throw new Exception("Odzys'),
+              (3114,3116,'wanie wymaga profilu na oficjalnym serwerze BunSeek.");\n   b.put("action",action);\n   if(!entry){b.put("code",get("code"));b.put("token",get("token"));}\n   if(sync&&tracking&&wantsTracking()'),
+              (3272,3272,'\n   '),
+              (3371,3371,'\n   '),
+              (3571,3571,'\n   '),
+              (3575,3575,'\n    '),
+              (3677,3677,'\n    '),
+              (3710,3710,'\n    '),
+              (3828,3828,'\n    '),
+              (3840,3840,'\n    '),
+              (4019,4019,'\n    if(status>=500)throw new IOException("Serwer chwilowo niedostępny (HTTP "+status+").");\n    '),
+              (4053,4053,'\n    '),
+              (4074,4074,'    '),
+              (4107,4107,'     if(!entry&&RecoveryPolicy.invalid(status,r.optString("errorCode"),msg))invalidate(msg);\n    '),
+              (4137,4151,'return false;}\n     error'),
+              (4152,4165,''),
+              (4168,4315,';return false;\n    '),
+              (4316,4359,'\n    '),
+              (4412,4540,'\n    '),
+              (4550,4588,' n'),
+              (4591,4783,''),
+              (4784,5402,'r.get'),
+              (5413,5422,'"state");\n    if(entry){\n     String toke'),
+              (5424,5434,'r.getString("token"),code'),
+              (5435,5437,'r.getString("code");\n     if(!RecoveryPolicy.usableSession(token,code))throw new IOException("Nieprawidłowa odpowiedź sesji.");\n     if(!prefs.edit().putString("token",token).putString("code",code).remove("tracking_token").commit())throw new IOException("Nie udało się trwale zapisać sesji.");\n     syncGate.reconnect();\n    }\n    state=next'),
+              (5450,5451,'SystemClock.elapsedRealtime()'),
+              (5492,5508,'ConnectionNotice.clear(appContext);\n    if(action.equals("leave")){clear();return true'),
+              (5512,5519,'   EndgameNotice.update(appContext,prefs,get("code"),state);FieldNotice.update(appContext,get("code"),state);\n    if("finished".equals(state.opt'),
+              (5525,5531,'("p'),
+              (5532,5535,'ase"))'),
+              (5537,5539,'stopTracking();if(ProfileClient.official(base))ProfileClient.refresh(false);}\n    if(!sync||error.startsWith("Połączenie:"))error="";\n    return true;\n   }finall'),
+              (5541,5541,'con.disconnect();}\n  }catch(Exception e){\n   String msg=e.getMessage()==null?"Nieznany błąd":e.getMessage();\n   if(sync)connectionError=msg;\n   else{\n    error=msg;\n    if(!entry&&(e instanceof IOException||e instanceof JSONException))connectionError="Nie potwierdzono operacji. Po odzyskaniu połączenia sprawdź stan gry przed ponowieniem.";\n   }\n   return false;\n  }\n }\n static void clear(){\n  stopTracking();ConnectionNotice.clear(appContext);FieldNotice.clear(appContext);EndgameNotice.clear(appContext);\n  prefs.edit().remove("token").remove("code").remove("tracking_token").commit();\n  state=new '),
+              (5551,5553,'();location'),
+              (5555,5557,'ull;error="";lastContact=0;connectionError="";sessionInvalid=false;syncGate.reset();\n }\n static boolean notificationsEnabled(){try{return appContext.getSystemService(android.app.NotificationManager.class).areNotificationsEnabled();}catch(RuntimeException ignored){return false;}}\n static String snapshot(){try{\n '),
+              (5568,5568,' o=new JSONObject'),
+              (5739,5757,'syncAge());o.put("connectionError",connectionError);o.put("sessionInvalid",sessionInvalid);o.put("retry'),
+              (5758,5767,'s"'),
+              (5768,5768,'syncGate.waitMs('),
+              (5797,5829,'));o.put("actionBusy",actionBusy.get());o.put("gpsIssue",gpsIssue);o.put("network",NetworkWatch.status());o.put("notifications",notifications'),
+              (5830,5834,'nabled());o.put("trackingWanted'),
+              (5836,5917,''),
+              (5919,5933,'ntsTra'),
+              (5935,6018,'ing()'),
+              (6082,6082,'\n '),
+          ])
+          patch('android/app/src/main/java/pl/cityhunt/MainActivity.java',
+            'eb69fdaa422806650ad6414bd619568ae073dc91fe08d1dd749dd0e25911ff53',
+            'bd427121e81724bd5485df2a187f4321658acb9a51df3c31336234bb8b8bf72b',[
+              (1693,2037,' private boolean restoreAttempted=false,resumed=false;\n private void restoreTrackingIfNeeded(){\n  if(!resumed||restoreAttempted||!Core.shouldRestoreTracking())return;\n  restoreAttempted=true;\n  if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED)return;\n  // Android permits starting a location foreground service from the visible activity.\n  startTrackingService(false);\n }\n WebView web; Updater updater; LobbyMedia lobbyMedia; Handler handler=new Handler(Looper.getMainLooper()); Runnable refresh=new Runnable(){public void run(){restoreTrackingIfNeeded();if(lobbyMedia!=null)lobbyMedia.sync();if(web!=null)web.evaluateJavascript("window.update && window.update("+JSONObject.quote(Core.snapshot())+")",null);handler.postDelayed(this,1000);}};\n'),
+              (3763,4201,' @Override protected void onResume(){super.onResume();resumed=true;restoreAttempted=false;if(lobbyMedia!=null)lobbyMedia.resume();handler.post(refresh);handler.post(lobbyPoll);Core.scheduleSync(true);ProfileClient.refresh(false);updater.onResume();}\n @Override protected void onPause(){resumed=false;if(lobbyMedia!=null)lobbyMedia.pause();if(clickPool!=null&&clickStream!=0)clickPool.stop(clickStream);handler.removeCallbacks(refresh);handler.removeCallbacks(lobbyPoll);super.onPause();}\n'),
+              (5031,5031,'\n  if(!Core.savedSession()||Core.sessionInvalid||"finished".equals(Core.state.optString("phase"))){Core.error="Najpierw połącz się z aktywnym pokojem.";return;}\n  '),
+              (5261,5261,'\n  startTrackingService(true);\n }\n private void startTrackingService(boolean explicit){\n  if(explicit&&!Core.rememberTracking()){Core.error="Nie udało się zapisać ustawienia GPS.";return;}\n  if(!Core.wantsTracking()||Core.sessionInvalid)return;\n  '),
+              (5410,5413,'\n  if(explicit&&'),
+              (5611,5611,'\n '),
+              (8940,9232,' @JavascriptInterface public void stop(){runOnUiThread(Core::stopTracking);}\n @JavascriptInterface public void reset(){if(!Core.actionBusy.compareAndSet(false,true))return;Core.queue.execute(()->{try{Core.clear();}finally{Core.actionBusy.set(false);}});}\n'),
+              (9605,9605,'if(!Core.isEntry(action)&&!Core.canAct()){Core.error="Odzyskaj połączenie z pokojem przed wysłaniem polecenia.";Core.scheduleSync(false);return;}'),
+              (9723,9768,'Core.isEntry(action'),
+              (9801,9801,')&&!(action.equals("resume")&&Core.sessionInvalid&&Core.get("code").equals(b.optString("code"))'),
+              (10376,10376,'if(!Core.sessionInvalid&&!Core.connectionError.isEmpty())Core.scheduleSync(true);'),
+          ])
+          patch('android/app/src/main/java/pl/cityhunt/NetworkWatch.java',
+            'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+            'c7005bbdef4fb8c65b25c9590956a69cacf76b5faec96c54d63d05f9e9c3c1af',[
+              (0,0,'package pl.cityhunt;\n\nimport android.content.Context;\nimport android.net.ConnectivityManager;\nimport android.net.Network;\nimport android.net.NetworkCapabilities;\nimport android.os.Handler;\nimport android.os.Looper;\n\n/** Observes the default network only; room traffic still uses the normal HTTPS connection. */\nfinal class NetworkWatch {\n private static volatile String status="unknown";\n private static ConnectivityManager manager;\n private static Network previous;\n static String status(){return status;}\n static boolean offline(){return "offline".equals(status);}\n static void start(Context context){\n  try{\n   manager=context.getSystemService(ConnectivityManager.class);\n   if(manager==null)return;\n   Handler main=new Handler(Looper.getMainLooper());\n   // Queue a refresh on the main thread after connectivity callbacks.\n   ConnectivityManager.NetworkCallback observer=new ConnectivityManager.NetworkCallback(){\n    @Override public void onAvailable(Network n){main.post(NetworkWatch::refresh);}\n    @Override public void onLost(Network n){main.post(NetworkWatch::refresh);}\n    @Override public void onCapabilitiesChanged(Network n,NetworkCapabilities caps){main.post(NetworkWatch::refresh);}\n   };\n   manager.registerDefaultNetworkCallback(observer);\n   main.post(NetworkWatch::refresh);\n  }catch(RuntimeException ignored){status="unknown";}\n }\n private static void refresh(){\n  try{\n   Network active=manager.getActiveNetwork();\n   NetworkCapabilities caps=active==null?null:manager.getNetworkCapabilities(active);\n   String next=active==null?"offline":caps==null?"unknown":\n    !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)?"offline":\n    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)?"online":"limited";\n   boolean changed=!java.util.Objects.equals(active,previous)||!status.equals(next);\n   previous=active;status=next;\n   if(changed&&!offline()){\n    Core.syncGate.reconnect();\n    Core.scheduleSync(false);\n   }\n  }catch(RuntimeException ignored){status="unknown";}\n }\n}\n'),
+          ])
+          patch('android/app/src/main/java/pl/cityhunt/RecoveryPolicy.java',
+            'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+            '5860293765ebe7dbf4389608cc5a0e38021cc9b57f5e7c6b380d909483c278cc',[
+              (0,0,'package pl.cityhunt;\n\n/** Small, testable policy shared by transport and activity recovery. */\nfinal class RecoveryPolicy {\n static boolean usableSession(String token,String code){return token!=null&&!token.isEmpty()&&code!=null&&code.matches("[A-F0-9]{8}");}\n static boolean canAct(long age,boolean invalid,boolean offline,String connectionError){\n  return !invalid&&!offline&&age>=0&&age<=20000&&connectionError.isEmpty();\n }\n static boolean restoreGps(String token,String wanted,long age,boolean invalid,boolean offline,String error,String phase,boolean tracking){\n  return !tracking&&!token.isEmpty()&&token.equals(wanted)&&canAct(age,invalid,offline,error)&&\n   ("lobby".equals(phase)||"between".equals(phase)||GpsPolicy.inRound(phase));\n }\n static boolean invalid(int status,String code,String message){\n  return "ROOM_GONE".equals(code)||"SESSION_INVALID".equals(code)||\n   (status==404&&"Pokój nie istnieje".equals(message))||\n   ((status==400||status==401)&&"Nieprawidłowa sesja.".equals(message));\n }\n}\n'),
+          ])
+          patch('android/app/src/main/java/pl/cityhunt/SyncGate.java',
+            '8b4c79b302122d7ad18ecf6255b3fe905c39927f5ec0a7cfb35204ffbcc4bccc',
+            '6826cce4d9df6382bb829989bce052b7de2e044c46877c5168db4a2c9a519c7a',[
+              (44,75,' private boolean queued=false,reconnectPending=false;\n'),
+              (339,339,'  else if(reconnectPending){failures=0;next=now;}\n'),
+              (422,438,'  queued=false;reconnectPending=false;\n'),
+              (441,488,' synchronized void reconnect(){failures=0;next=0;reconnectPending=queued;}\n synchronized void reset(){failures=0;next=0;reconnectPending=false;}\n'),
+          ])
+          patch('android/app/src/main/java/pl/cityhunt/TrackingService.java',
+            '8458e01c5802858f38b98a9258a9eb6d5a5a4886fb1e09396662057bf63ca060',
+            'de109b7cb6971ebf4cb1370e1cd4f7ea0a58ba78e505fb3fb4eb240a49f31e23',[
+              (431,431,';if(!Core.wantsTracking()||Core.sessionInvalid){stopSelf();return;}ConnectionNotice.check(TrackingService.this)'),
+              (628,628,'Core.forgetTracking();stopSelf();return START_NOT_STICKY;}if(!Core.wantsTracking()||Core.sessionInvalid){'),
+              (2812,3254,' @Override public void onLocationChanged(Location l){if(!running||!Core.wantsTracking()||l==null||!l.hasAccuracy()||!Float.isFinite(l.getAccuracy())||l.getAccuracy()<=0)return;long age=SystemClock.elapsedRealtimeNanos()-l.getElapsedRealtimeNanos();if(age<0||age>20000000000L)return;boolean mock=Build.VERSION.SDK_INT>=31?l.isMock():l.isFromMockProvider();if(mock){Core.location=null;Core.gpsIssue="Wykryto symulowaną lokalizację.";Core.scheduleSync(false);return;}\n'),
+              (3613,3726,' @Override public void onDestroy(){running=false;Core.tracking=false;Core.location=null;ConnectionNotice.clear(this);FieldNotice.clear(this);\n'),
+              (3816,3895,'  if(!Core.sessionInvalid&&GpsPolicy.inRound(Core.state.optString("phase")))Core.scheduleSync(true);\n'),
+          ])
+
+          BUNSEEK_PY
+      - name: Apply BunSeek 0.5.1 - part 3
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'BUNSEEK_PY'
+          from pathlib import Path
+          import hashlib,json
+          def digest(text):
+              return hashlib.sha256(text.encode('utf-8')).hexdigest()
+          def patch(filename,base,updated,edits):
+              path=Path(filename)
+              current=path.read_text(encoding='utf-8') if path.exists() else ''
+              if digest(current)==updated:
+                  print(filename,'already at 0.5.1')
+                  return
+              if digest(current)!=base:
+                  raise SystemExit('Unexpected base for '+filename+' (expected 0.5.0). No changes pushed.')
+              for start,end,content in reversed(edits):
+                  current=current[:start]+content+current[end:]
+              if digest(current)!=updated:
+                  raise SystemExit('Failed to validate '+filename)
+              path.write_text(current,encoding='utf-8')
+              print(filename,'verified')
+          patch('server/game.mjs',
+            '7e508b271db425db999c0dfebd4fb2604c5ff59eb4440c9f8189d664e96b2ca8',
+            '7f0e2afdd752427fb96aaa4673836a8b9733a9698a5f2f1d47eb3e7ac320f98a',[
+              (1290,1290,"export const HOST_TIMEOUT=90000;\nexport const PRESENCE_FRESH=20000;\nfunction presence(p,now){\n if(p.left)return 'left';\n if(!Number.isFinite(p.lastSeen))return 'unknown';\n const age=Math.max(0,now-p.lastSeen);\n return age<=PRESENCE_FRESH?'online':age<HOST_TIMEOUT?'waiting':'offline';\n}\n// Keep membership, teams and round order intact. Legacy rooms get a full grace period.\nfunction touchPresence(s,p,now){\n if(!Number.isFinite(s.presenceSince))s.presenceSince=now;\n p.lastSeen=now;\n if(s.phase==='finished')return;\n const host=s.players.find(x=>x.id===s.host);\n if(host&&now-(host.lastSeen??s.presenceSince)<HOST_TIMEOUT)return;\n const available=s.players.find(x=>presence(x,now)==='online');\n if(available&&available.id!==s.host){\n  s.host=available.id;\n  s.hostChange={id:id(),at:now,host:available.id,reason:'offline'};\n }\n}\nfunction resumePlayer(s,b,now){\n // Only the Worker can attach profileLink after checking the secret credential.\n if(!b.profileLink?.id)fail('Odzyskiwanie wymaga zalogowanego profilu BunSeek.');\n const p=s.players.find(x=>x.profile?.id===b.profileLink.id&&!x.left);\n if(!p)fail('Ten profil nie należy do tego pokoju.');\n p.loc=null;\n p.token=id()+id(); // invalidate the old device's room token\n touchPresence(s,p,now);\n updateEndgame(s,now);\n return p;\n}\n"),
+              (2248,2248,'p.lastSeen=now;'),
+              (2264,2264,':now,presenceSince'),
+              (6659,6659,'hostId:s.host,hostChange:s.hostChange||null,'),
+              (7317,7317,',presence:presence(x,now)'),
+              (12135,12135,"if(action==='resume')return resumePlayer(s,b,now);"),
+              (12583,12583,'touchPresence(s,p,now);'),
+              (12654,12659,'&&'),
+              (12660,12660,'x.left);if(!'),
+              (12691,12691,'touchPresence(s,p,now);'),
+              (12841,12848,"{const next=s.players.find(x=>presence(x,now)==='online')||"),
+              (12860,12860,';s.host=next'),
+              (12871,12871,"s.hostChange=next?{id:id(),at:now,host:next.id,reason:'left'"),
+              (12872,12872,':null;}}'),
+              (12925,12925,';p.left=true'),
+          ])
+          patch('server/recovery-ui.test.mjs',
+            'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+            '6b5437e3a8ffb3ebe4ec69a170d8c3bc1ce81beee29f6e8dc0bc6185218d5ce8',[
+              (0,0,"import {test} from 'node:test';\nimport assert from 'node:assert/strict';\nimport {readFileSync} from 'node:fs';\nimport {runInNewContext} from 'node:vm';\nconst html=readFileSync(new URL('../android/app/src/main/assets/index.html',import.meta.url),'utf8');\nconst js=html.match(/<script>([\\s\\S]*?)<\\/script>/)[1];\nfunction setup(){\n const els={},el=id=>els[id]??={textContent:'',dataset:{},children:[],classList:{toggle:(k,on)=>{els[id][k]=on;}},append(...nodes){this.children.push(...nodes)},replaceChildren(){this.children=[]}};\n const calls=[];\n const ctx={el,show:(id,v)=>{el(id).hidden=!v;},txt:(id,v)=>el(id).textContent=v,$:el,val:id=>el(id).value||'',make:(tag,t,k)=>({tag,textContent:t,k,dataset:{},children:[],append(...nodes){this.children.push(...nodes)}}),profileArt:()=>({}),send:(a,b)=>calls.push([a,b]),confirm:()=>true,alert:msg=>calls.push(['alert',msg]),Native:{reset:()=>calls.push(['reset'])},S:{},snap:{}};\n const section=(a,b)=>js.slice(js.indexOf(a),js.indexOf(b,js.indexOf(a)));\n runInNewContext(section('function resumeRoom(', 'function resetLocalSession(')+section('function resetLocalSession(', '\\n}',)+ '\\n}',ctx);\n runInNewContext(section('function presenceLabel(', '\\nconst navItems=')+section('function drawConnection(', '\\nconst invPoints='),ctx);\n return {els,ctx,calls,run:(code)=>runInNewContext(code,ctx)};\n}\ntest('connection diagnostics distinguish recovery, offline and invalid session',()=>{\n const {els,ctx,run}=setup();\n ctx.snap={code:'ABCD1234',syncAge:-1,network:'online',profile:{hasKey:true,official:true},trackingWanted:true};\n run('drawConnection()');assert.equal(els.connectionTitle.textContent,'Synchronizacja…');\n ctx.snap.network='offline';run('drawConnection()');assert.equal(els.connectionTitle.textContent,'Brak internetu');assert.equal(els.diagNetwork.textContent,'Brak połączenia');assert.equal(els.recoverSession.hidden,true);\n ctx.snap.sessionInvalid=true;ctx.snap.network='online';run('drawConnection()');assert.equal(els.recoverSession.hidden,false);\n ctx.snap.sessionInvalid=false;ctx.snap.syncAge=0;ctx.snap.tracking=true;ctx.snap.gps={age:500,acc:8};run('drawConnection()');\n assert.equal(els.connectionTitle.textContent,'Połączono');assert.match(els.diagGps.textContent,/±8 m/);assert.equal(els.recoverSession.hidden,true);\n});\ntest('host and presence labels follow state, stale snapshots become unknown',()=>{\n const {els,ctx,run}=setup();ctx.snap={syncAge:0,network:'online'};\n ctx.S={me:'b',hostId:'b',host:true,now:100,players:[{id:'a',name:'A',presence:'offline'},{id:'b',name:'B',presence:'online'}],hostChange:{host:'b',at:100,reason:'offline'}};\n run('drawProfilePlayers();drawHostStatus()');\n assert.match(els.hostName.textContent,/B \\(Ty\\)/);assert.match(els.hostChangeText.textContent,/Przekazano/);\n assert.equal(els.players.children[0].children[0].children[1].dataset.status,'offline');\n assert.match(els.players.children[1].children[0].children[0].textContent,/Host/);\n ctx.snap.syncAge=21000;run('drawProfilePlayers()');assert.equal(els.players.children[0].children[0].children[1].dataset.status,'unknown');\n});\ntest('profile recovery uses only valid room code; reset retains code for reentry',()=>{\n const {els,ctx,run,calls}=setup();\n ctx.snap={code:'ABCD1234',url:'https://test.invalid'};\n run('resumeRoom(true)');assert.equal(calls[0][0],'resume');assert.equal(calls[0][1].code,'ABCD1234');\n run('resetLocalSession()');assert.equal(els.codeInput.value,'ABCD1234');assert.equal(calls[1][0],'reset');\n els.codeInput.value='wrong';run('resumeRoom(false)');assert.equal(calls[2][0],'alert');\n});\n"),
+          ])
+          patch('server/recovery.test.mjs',
+            'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+            '13fecfa9df1b9827d1e10527f6453c397ffbcc08215192dfe2c7ef1da1bbe941',[
+              (0,0,"import {test} from 'node:test';\nimport assert from 'node:assert/strict';\nimport {newRoom,apply,publicView,tick,CENTER,HOST_TIMEOUT,PRESENCE_FRESH} from './game.mjs';\nimport worker,{GameRoom} from './worker.mjs';\nimport {profileId} from './profile.mjs';\nconst T=1000000;\nfunction room(mode='solo'){\n const s=newRoom('Host',T,{capacity:3,mode,profileLink:{id:'host',avatar:'cat'}});\n const a=s.players[0],b=apply(s,null,'join',{name:'B'},T),c=apply(s,null,'join',{name:'C'},T);\n return {s,a,b,c};\n}\nfunction sync(s,p,t,loc){return apply(s,p.token,'sync',loc?{loc}:{},t);}\ntest('presence is independent of GPS and only authenticated requests update it',()=>{\n const {s,a,b}=room();let now=T+PRESENCE_FRESH+1;\n assert.equal(publicView(s,b,now).players[0].presence,'waiting');\n assert.throws(()=>apply(s,'fake','sync',{},now),/sesja/);\n assert.equal(a.lastSeen,T);\n sync(s,b,now);\n assert.equal(publicView(s,a,now).players[1].presence,'online');\n assert.equal(publicView(s,a,now).players[1].loc,null);\n assert.equal(publicView(s,a,T+HOST_TIMEOUT).players[0].presence,'offline');\n assert.ok(!JSON.stringify(publicView(s,b,now)).includes(a.token));\n});\ntest('host timeout gives control to first connected participant without changing teams or order',()=>{\n const {s,a,b,c}=room('teams'),order=s.players.map(p=>[p.id,p.team]);\n sync(s,c,T+HOST_TIMEOUT-1);assert.equal(s.host,a.id);\n sync(s,b,T+HOST_TIMEOUT);assert.equal(s.host,b.id);\n assert.deepEqual(s.players.map(p=>[p.id,p.team]),order);\n assert.equal(publicView(s,c,T+HOST_TIMEOUT).hostId,b.id);\n assert.equal(s.hostChange.reason,'offline');\n sync(s,a,T+HOST_TIMEOUT+100);assert.equal(s.host,b.id);\n assert.throws(()=>apply(s,a.token,'team',{id:c.id,team:'A'},T+HOST_TIMEOUT+100),/gospodarz/);\n apply(s,b.token,'team',{id:c.id,team:'A'},T+HOST_TIMEOUT+200);\n assert.equal(c.team,'A');\n});\ntest('no election if original host reconnects first, no role switch while host is online',()=>{\n const {s,a,b}=room();sync(s,a,T+HOST_TIMEOUT+100);\n sync(s,b,T+HOST_TIMEOUT+101);assert.equal(s.host,a.id);\n assert.equal(s.hostChange,undefined);\n});\ntest('live round host transfer preserves zone, role, timers, cards and score',()=>{\n const {s,a,b}=room();apply(s,a.token,'start',{practice:true,hide:1,limit:10},T);\n sync(s,a,T,{...CENTER,age:0,acc:5});apply(s,a.token,'zone',{},T);\n const match=s.matchId,zone=structuredClone(s.zone),deadline=s.searchEnd;\n const card={id:'bonus',type:'bonus',name:'+5 min',value:5};s.hand.push(card);\n sync(s,b,T+HOST_TIMEOUT+1);\n assert.equal(s.host,b.id);assert.equal(s.matchId,match);assert.deepEqual(s.zone,zone);\n assert.equal(s.searchEnd,deadline);assert.equal(s.phase,'search');\n assert.deepEqual(s.hand,[card]);assert.equal(publicView(s,a,T+HOST_TIMEOUT+1).role,'hider');\n assert.equal(publicView(s,b,T+HOST_TIMEOUT+1).role,'seeker');\n assert.equal(publicView(s,b,T+HOST_TIMEOUT+1).zone,null);\n tick(s,deadline);assert.equal(s.phase,'between');assert.equal(s.scores[0].bonus,5);\n sync(s,b,deadline);apply(s,b.token,'next',{},deadline);assert.equal(s.phase,'hide');assert.equal(s.round,1);\n});\ntest('legacy rooms start with a full grace period, then allow migration',()=>{\n const {s,a,b,c}=room();delete s.presenceSince;for(const p of s.players)delete p.lastSeen;\n const n=T+100*HOST_TIMEOUT;sync(s,b,n);assert.equal(s.host,a.id);assert.equal(publicView(s,b,n).players[0].presence,'unknown');\n sync(s,c,n+HOST_TIMEOUT-1);assert.equal(s.host,a.id);\n sync(s,b,n+HOST_TIMEOUT);assert.equal(s.host,b.id);\n});\ntest('explicit host leave selects a connected player; finished leave cannot be resumed',()=>{\n const {s,a,b,c}=room();sync(s,c,T+50000);\n apply(s,a.token,'leave',{},T+50000);assert.equal(s.host,c.id);assert.equal(s.hostChange.reason,'left');\n const r=room();apply(r.s,r.a.token,'abort',{},T+1);apply(r.s,r.a.token,'leave',{},T+2);\n assert.throws(()=>apply(r.s,null,'resume',{profileLink:{id:'host'}},T+3),/nie należy/);\n});\nfunction harness(){\n const rooms=new Map();\n const env={ROOMS:{idFromName:c=>c,get(c){\n  if(!rooms.has(c)){\n   const memory=new Map(),storage={get:async k=>structuredClone(memory.get(k)),put:async(k,v)=>memory.set(k,structuredClone(v)),delete:async k=>memory.delete(k),setAlarm:async()=>{},deleteAll:async()=>memory.clear()};\n   let chain=Promise.resolve();storage.transaction=async f=>f(storage);\n   rooms.set(c,{storage,room:new GameRoom({blockConcurrencyWhile:f=>{const p=chain.then(f);chain=p.catch(()=>{});return p;},storage},env)});\n  }\n  return {fetch:(u,init)=>rooms.get(c).room.fetch(new Request(u,init))};\n }}};\n return {rooms,async post(path,b){const r=await worker.fetch(new Request('https://test.invalid'+path,{method:'POST',body:JSON.stringify(b)}),env);return {status:r.status,...await r.json()};}};\n}\ntest('worker recovery authenticates profile, preserves room state, and revokes old token',async()=>{\n const {rooms,post}=harness();\n const key='d'.repeat(64),other='e'.repeat(64);\n assert.equal((await post('/profile',{op:'create',key,name:'Actual'})).status,200);\n assert.equal((await post('/profile',{op:'create',key:other,name:'Outsider'})).status,200);\n const a=await post('/create',{name:'Alias',capacity:2,profileKey:key});\n const b=await post('/room',{code:a.code,action:'join',name:'B'});\n const act=(action,body={})=>post('/room',{code:a.code,action,...body});\n assert.equal((await act('start',{token:a.token,practice:true})).status,200);\n await act('sync',{token:a.token,loc:{...CENTER,acc:5,age:0}});\n const before=await act('zone',{token:a.token});\n assert.equal(before.state.phase,'search');\n assert.equal((await act('resume',{profileLink:{id:await profileId(key)}})).status,400);\n assert.equal((await act('resume',{profileKey:other,token:a.token})).status,400);\n assert.equal((await act('resume',{profileKey:'bad'})).status,400);\n assert.equal((await act('join',{profileKey:key,name:'Alias'})).status,400);\n const saved=await rooms.get(a.code).storage.get('game');\n const recovered=await act('resume',{profileKey:key,name:'Fake alias'});\n assert.equal(recovered.status,200);assert.notEqual(recovered.token,a.token);\n assert.equal(recovered.state.me,a.state.me);assert.equal(recovered.state.role,'hider');\n assert.equal(recovered.state.players.length,2);assert.equal(recovered.state.players[0].name,'Alias');\n assert.deepEqual(recovered.state.zone,before.state.zone);assert.equal(recovered.state.searchStart,before.state.searchStart);\n assert.equal(recovered.state.players[0].loc,null);\n assert.ok(!JSON.stringify(recovered).includes(key));\n assert.ok(!JSON.stringify(recovered).includes(await profileId(key)));\n assert.equal((await rooms.get(a.code).storage.get('game')).matchId,saved.matchId);\n const old=await act('sync',{token:a.token});assert.equal(old.status,401);assert.equal(old.errorCode,'SESSION_INVALID');\n const current=await act('sync',{token:recovered.token});assert.equal(current.status,200);\n const seeker=await act('sync',{token:b.token});assert.equal(seeker.state.zone,null);\n assert.ok(!JSON.stringify(seeker).includes(recovered.token));\n});\ntest('worker returns definitive room errors and restores a saved guest session without GPS',async()=>{\n const {post}=harness();const a=await post('/create',{name:'Host',capacity:2});\n const b=await post('/room',{code:a.code,action:'join',name:'Guest'});\n const again=await post('/room',{code:a.code,token:b.token,action:'sync'});\n assert.equal(again.status,200);assert.equal(again.state.me,b.state.me);assert.equal(again.state.players.length,2);\n assert.equal(again.state.players.find(p=>p.id===b.state.me).presence,'online');\n assert.equal(again.state.players.find(p=>p.id===b.state.me).loc,null);\n const missing=await post('/room',{code:'ABCDEF01',action:'sync',token:b.token});\n assert.equal(missing.status,404);assert.equal(missing.errorCode,'ROOM_GONE');\n});\n"),
+          ])
+          patch('server/results.test.mjs',
+            '75067b8475134b4d3dd379041cb6046e6ce27cafaf5457d0169304193229b8fe',
+            '520419110574c2c58622b528c0424e9c48801014b756006cda9f5bd38dc34cb1',[
+              (1997,2327,"test('aborted games have no winner; finished cannot be overwritten by abort',()=>{let {s,a}=setup();apply(s,a.token,'abort',{},2000);assert.equal(finalResult(s).completed,false);assert.equal(finalResult(s).winners.length,0);let q=complete();apply(q.s,q.s.players.find(p=>p.id===q.s.host).token,'abort',{},999999);assert.equal(finalResult(q.s).completed,true);});\n"),
+          ])
+          patch('server/worker.mjs',
+            '425db8d2621cfac58fe34fcad9bee13a55f9c1f216e2db968e303589075d7453',
+            '41a4d299df9c7e17e6f865f80f9dd9816d2056cf644081f4b1cea3ee1b2e4113',[
+              (576,1144,"export default {async fetch(req,env){const url=new URL(req.url);if(req.method==='GET'&&url.pathname==='/')return json({service:'BunSeek',version:'0.5.1'});if(req.method!=='POST')return json({error:'POST required'},405);if(Number(req.headers.get('content-length')||0)>10000)return json({error:'Too large'},413);let b;try{const raw=await req.text();if(raw.length>10000)return json({error:'Too large'},413);b=JSON.parse(raw);}catch{return json({error:'Nieprawidłowy JSON'},400);}if(!b||typeof b!=='object'||Array.isArray(b))return json({error:'Nieprawidłowe dane'},400);\n"),
+              (1528,1737," if(b.profileKey&&(url.pathname==='/create'||(url.pathname==='/room'&&['join','resume'].includes(b.action)))){const id=await profileId(b.profileKey),p=await profileCall(env,id,{op:'get'});b.profileLink={id,...profilePublic(p)};\n"),
+              (4423,4423,",errorCode:'ROOM_GONE'"),
+              (4684,4701,"['join','resume'].includes(b.action)"),
+              (4767,4767,"e.message==='Nieprawidłowa sesja.'?json({error:e.message,errorCode:'SESSION_INVALID'},401):"),
+          ])
+
+          BUNSEEK_PY
+      - name: Verify game, profiles, cards, investigation, and UI syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test server/*.test.mjs
+          node --check server/worker.mjs
+          node --check server/profile.mjs
+          node --check server/cards.mjs
+          node --check server/investigation.mjs
+          python3 - <<'PY'
+          from pathlib import Path
+          import re,xml.etree.ElementTree as ET
+          s=Path('android/app/src/main/assets/index.html').read_text()
+          Path('/tmp/bunseek-ui.js').write_text(re.search(r'<script>(.*?)</script>',s,re.S)[1])
+          ET.parse('android/app/src/main/AndroidManifest.xml')
+          PY
+          node --check /tmp/bunseek-ui.js
+          git diff --check
+          git add android/app/build.gradle android/app/src/main/AndroidManifest.xml android/app/src/main/assets/index.html android/app/src/main/java/pl/cityhunt/ConnectionNotice.java android/app/src/main/java/pl/cityhunt/Core.java android/app/src/main/java/pl/cityhunt/MainActivity.java android/app/src/main/java/pl/cityhunt/NetworkWatch.java android/app/src/main/java/pl/cityhunt/RecoveryPolicy.java android/app/src/main/java/pl/cityhunt/SyncGate.java android/app/src/main/java/pl/cityhunt/TrackingService.java server/game.mjs server/recovery-ui.test.mjs server/recovery.test.mjs server/results.test.mjs server/worker.mjs
+          git diff --cached --check
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Test Android GPS, reconnect timing and session recovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/gps-test"
+          cat > "$RUNNER_TEMP/GpsTest.java" <<'JAVA'
+          package pl.cityhunt;
+          class GpsTest{
+           public static void main(String[] args){
+            assert GpsPolicy.accept(-1,0,10000,5,10000);
+            assert !GpsPolicy.accept(10000,5,20000,100,20000);
+            assert GpsPolicy.accept(10000,5,31000,100,31000);
+            assert !GpsPolicy.accept(10000,8,9000,3,11111);
+            assert !GpsPolicy.accept(10000,8,20000,5,40001);
+            assert GpsPolicy.accept(11000,55,12000,8,12340);
+            assert !GpsPolicy.accept(-1,0,2000,0,2100);
+            assert !GpsPolicy.accept(-1,0,1000,Float.NaN,2000);
+            assert !GpsPolicy.inRound("lobby")&&!GpsPolicy.inRound("finished")&&GpsPolicy.inRound("hide")&&GpsPolicy.inRound("search");
+            SyncGate gate=new SyncGate();assert gate.acquire(0,false)&&!gate.acquire(1000,true);
+            gate.finish(1000,true);assert !gate.acquire(2000,false);assert gate.acquire(5000,false);
+            gate.finish(5010,false);assert !gate.acquire(6000,false);assert gate.acquire(9010,false);
+            System.out.println("GPS selection and sync throttling OK");
+           }
+          }
+          JAVA
+          cat > "$RUNNER_TEMP/RecoveryTest.java" <<'JAVA'
+          package pl.cityhunt;
+          class RecoveryTest {
+           public static void main(String[] args){
+            SyncGate gate=new SyncGate();
+            assert gate.acquire(1000,false);
+            gate.finish(1000,false);
+            assert !gate.acquire(1001,false);
+            gate.reconnect();
+            assert gate.acquire(1001,false);
+            gate.reconnect(); // cellular/Wi-Fi changed during the old request
+            assert !gate.acquire(1002,true);
+            gate.finish(1003,false);
+            assert gate.acquire(1003,false);
+            gate.finish(1004,true);
+            assert !gate.acquire(1005,false);
+            assert gate.acquire(5004,false);
+            assert RecoveryPolicy.usableSession("secret","ABC01234");
+            assert !RecoveryPolicy.usableSession("","ABC01234");
+            assert !RecoveryPolicy.usableSession("secret","BAD");
+            assert RecoveryPolicy.canAct(0,false,false,"");
+            assert RecoveryPolicy.canAct(20000,false,false,"");
+            assert !RecoveryPolicy.canAct(20001,false,false,"");
+            assert !RecoveryPolicy.canAct(-1,false,false,"");
+            assert !RecoveryPolicy.canAct(0,true,false,"");
+            assert !RecoveryPolicy.canAct(0,false,true,"");
+            assert !RecoveryPolicy.canAct(0,false,false,"network error");
+            assert RecoveryPolicy.restoreGps("a","a",0,false,false,"","search",false);
+            assert RecoveryPolicy.restoreGps("a","a",0,false,false,"","lobby",false);
+            assert !RecoveryPolicy.restoreGps("a","",0,false,false,"","search",false);
+            assert !RecoveryPolicy.restoreGps("b","a",0,false,false,"","search",false);
+            assert !RecoveryPolicy.restoreGps("a","a",-1,false,false,"","search",false);
+            assert !RecoveryPolicy.restoreGps("a","a",0,false,true,"","search",false);
+            assert !RecoveryPolicy.restoreGps("a","a",0,false,false,"","finished",false);
+            assert !RecoveryPolicy.restoreGps("a","a",0,false,false,"","search",true);
+            assert RecoveryPolicy.invalid(401,"SESSION_INVALID","");
+            assert RecoveryPolicy.invalid(404,"ROOM_GONE","");
+            assert RecoveryPolicy.invalid(400,"","Nieprawidłowa sesja.");
+            assert RecoveryPolicy.invalid(404,"","Pokój nie istnieje");
+            assert !RecoveryPolicy.invalid(503,"","Nieprawidłowa sesja.");
+            assert !RecoveryPolicy.invalid(404,"","Proxy page not found");
+            System.out.println("Reconnect backoff, session classification and GPS consent OK");
+           }
+          }
+          JAVA
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/gps-test" android/app/src/main/java/pl/cityhunt/{GpsPolicy,SyncGate,RecoveryPolicy}.java "$RUNNER_TEMP/GpsTest.java" "$RUNNER_TEMP/RecoveryTest.java"
+          java -ea -cp "$RUNNER_TEMP/gps-test" pl.cityhunt.GpsTest
+          java -ea -cp "$RUNNER_TEMP/gps-test" pl.cityhunt.RecoveryTest
+      - name: Compile Android before deploying
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          gradle -p android --no-daemon :app:assembleDebug
+          git diff --cached --check
+      - name: Deploy compatible Cloudflare Worker
+        working-directory: server
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA" || { echo "main changed. Run again from main."; exit 1; }
+          npm install --no-package-lock
+          npx wrangler deploy
+      - name: Verify live profile endpoint with propagation retries
+        timeout-minutes: 8
+        env:
+          SERVER: ${{ vars.CITYHUNT_SERVER }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {setTimeout as delay} from 'node:timers/promises';
+          const base=process.env.SERVER;
+          assert.match(base,/^https:\/\/[A-Za-z0-9.-]+$/);
+          const headers={'Cache-Control':'no-cache, no-store, max-age=0','Pragma':'no-cache'};
+          async function check(attempt){
+            const suffix='?verify='+Date.now()+'-'+attempt;
+            const service=await fetch(base+'/'+suffix,{headers,cache:'no-store',signal:AbortSignal.timeout(8000)});
+            assert.equal(service.status,200,'Worker HTTP status');
+            const info=await service.json();
+            assert.equal(info.version,'0.5.1','Worker version not propagated yet');
+            const denied=await fetch(base+'/profile'+suffix,{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({op:'get',key:'invalid'}),signal:AbortSignal.timeout(8000)});
+            assert.equal(denied.status,400,'Invalid credential must be rejected');
+            assert.match((await denied.json()).error,/odzyskiwania/);
+          }
+          let last;
+          for(let attempt=1;attempt<=24;attempt++){
+            try{
+              await check(attempt);
+              last=null;
+              console.log('Live Worker and profile endpoint verified on attempt '+attempt+'.');
+              break;
+            }catch(e){
+              last=e;
+              console.log('Attempt '+attempt+'/24: '+e.message);
+              if(attempt<24)await delay(10000);
+            }
+          }
+          if(last)throw new Error('Worker verification failed after propagation retries: '+last.message);
+          JS
+      - name: Verify live lobby synchronization
+        timeout-minutes: 2
+        env:
+          SERVER: ${{ vars.CITYHUNT_SERVER }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const base=process.env.SERVER;
+          const post=async(path,b)=>{
+            const r=await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b),signal:AbortSignal.timeout(10000)});
+            assert.equal(r.status,200);const data=await r.json();assert.ok(!data.error,data.error);return data;
+          };
+          let host,guest,solo;
+          try{
+            host=await post('/create',{name:'BunSeek test',capacity:2});
+            guest=await post('/room',{action:'join',code:host.code,name:'yUtO'});
+            assert.equal(guest.state.players[1].name,'yUtO');
+            assert.equal(guest.state.lobbyClips.length,1);
+            const view=await post('/room',{action:'sync',code:host.code,token:host.token});
+            assert.deepEqual(view.state.lobbyClips,guest.state.lobbyClips);
+            assert.equal(view.state.hostId,host.state.me);
+            assert.equal(view.state.players.find(p=>p.id===guest.state.me).presence,'online');
+            const recovered=await post('/room',{action:'sync',code:host.code,token:guest.token});
+            assert.equal(recovered.state.me,guest.state.me);
+            assert.equal(recovered.state.players.length,2);
+            solo=await post('/create',{name:'Yuto',capacity:2});
+            assert.equal(solo.state.lobbyClips.length,1);
+            console.log('Live lobby event verified for host creation, joining player, and existing players.');
+          }finally{
+            for(const p of [guest,host,solo])if(p)try{await post('/room',{action:'leave',code:p.code,token:p.token});}catch{}
+          }
+          JS
+      - name: Commit and launch signed APK release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if ! git diff --cached --quiet; then
+            git commit -m 'BunSeek 0.5.1'
+            git push origin HEAD:main
+          fi
+          gh workflow run release.yml --ref main
