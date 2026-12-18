@@ -13,17 +13,35 @@ public class MainActivity extends Activity {
   }catch(Exception ignored){if(clickPool!=null){clickPool.release();clickPool=null;}}
  }
  private void soundClick(String name,int volume){if(clickPool==null||volume<=0)return;Integer id=clickIds.get(name);if(id==null||!readySounds.contains(id))return;long now=android.os.SystemClock.elapsedRealtime();if(now-lastClick<65)return;lastClick=now;float gain=Math.min(100,volume)/100f;if(clickStream!=0)clickPool.stop(clickStream);clickStream=clickPool.play(id,gain,gain,1,0,1f);}
- WebView web; Updater updater; LobbyMedia lobbyMedia; Handler handler=new Handler(Looper.getMainLooper()); Runnable refresh=new Runnable(){public void run(){if(lobbyMedia!=null)lobbyMedia.sync();if(web!=null)web.evaluateJavascript("window.update && window.update("+JSONObject.quote(Core.snapshot())+")",null);handler.postDelayed(this,1000);}};
+ private boolean restoreAttempted=false,resumed=false;
+ private void restoreTrackingIfNeeded(){
+  if(!resumed||restoreAttempted||!Core.shouldRestoreTracking())return;
+  restoreAttempted=true;
+  if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED)return;
+  // Android permits starting a location foreground service from the visible activity.
+  startTrackingService(false);
+ }
+ WebView web; Updater updater; LobbyMedia lobbyMedia; Handler handler=new Handler(Looper.getMainLooper()); Runnable refresh=new Runnable(){public void run(){restoreTrackingIfNeeded();if(lobbyMedia!=null)lobbyMedia.sync();if(web!=null)web.evaluateJavascript("window.update && window.update("+JSONObject.quote(Core.snapshot())+")",null);handler.postDelayed(this,1000);}};
  @Override public void onCreate(Bundle b){super.onCreate(b);Core.init(this);updater=new Updater(this);lobbyMedia=new LobbyMedia(this);initClickSounds();getWindow().setStatusBarColor(0xff111827);getWindow().setNavigationBarColor(0xff111827);web=new WebView(this);web.setBackgroundColor(0xff111827);WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setAllowFileAccessFromFileURLs(false);s.setAllowUniversalAccessFromFileURLs(false);s.setCacheMode(WebSettings.LOAD_DEFAULT);s.setUserAgentString(s.getUserAgentString()+" CityHunt/"+BuildConfig.VERSION_NAME+" (pl.cityhunt)");web.setWebViewClient(new WebViewClient(){@Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){if(r.isForMainFrame()&&r.getUrl().toString().equals("file:///android_asset/index.html"))return false;return true;}});web.setWebChromeClient(new WebChromeClient());web.addJavascriptInterface(new Bridge(),"Native");android.widget.FrameLayout frame=new android.widget.FrameLayout(this);frame.addView(web,new android.widget.FrameLayout.LayoutParams(-1,-1));setContentView(frame);if(Build.VERSION.SDK_INT>=35){frame.setOnApplyWindowInsetsListener((v,i)->{android.graphics.Insets a=i.getInsets(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout());android.graphics.Insets keyboard=i.getInsets(android.view.WindowInsets.Type.ime());v.setPadding(a.left,a.top,a.right,Math.max(a.bottom,keyboard.bottom));return i;});frame.requestApplyInsets();}web.loadUrl("file:///android_asset/index.html");}
  final Runnable lobbyPoll=new Runnable(){public void run(){if(!Core.tracking)Core.scheduleSync(false);handler.postDelayed(this,2000);}};
- @Override protected void onResume(){super.onResume();if(lobbyMedia!=null)lobbyMedia.resume();handler.post(refresh);handler.post(lobbyPoll);Core.scheduleSync(true);ProfileClient.refresh(false);updater.onResume();}
- @Override protected void onPause(){if(lobbyMedia!=null)lobbyMedia.pause();if(clickPool!=null&&clickStream!=0)clickPool.stop(clickStream);handler.removeCallbacks(refresh);handler.removeCallbacks(lobbyPoll);super.onPause();}
+ @Override protected void onResume(){super.onResume();resumed=true;restoreAttempted=false;if(lobbyMedia!=null)lobbyMedia.resume();handler.post(refresh);handler.post(lobbyPoll);Core.scheduleSync(true);ProfileClient.refresh(false);updater.onResume();}
+ @Override protected void onPause(){resumed=false;if(lobbyMedia!=null)lobbyMedia.pause();if(clickPool!=null&&clickStream!=0)clickPool.stop(clickStream);handler.removeCallbacks(refresh);handler.removeCallbacks(lobbyPoll);super.onPause();}
  @Override protected void onDestroy(){if(lobbyMedia!=null)lobbyMedia.destroy();if(clickPool!=null){clickPool.release();clickPool=null;}handler.removeCallbacksAndMessages(null);if(web!=null){web.removeJavascriptInterface("Native");web.destroy();web=null;}super.onDestroy();}
  private void showRoomCode(String code){
   if(isFinishing()||isDestroyed()||!code.equals(Core.get("code"))||!"lobby".equals(Core.state.optString("phase")))return;
   new AlertDialog.Builder(this).setTitle("Kod pokoju").setMessage(code+"\n\nWyślij ten kod pozostałym graczom.").setPositiveButton("Kopiuj",(dialog,which)->{android.content.ClipboardManager cm=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);cm.setPrimaryClip(ClipData.newPlainText("Kod pokoju",code));}).setNegativeButton("Zamknij",null).show();
  }
- void startTracking(){if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION},21);return;}try{startForegroundService(new Intent(this,TrackingService.class));}catch(Exception e){Core.error="Nie można uruchomić GPS: "+e.getMessage();return;}if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},22);}
+ void startTracking(){
+  if(!Core.savedSession()||Core.sessionInvalid||"finished".equals(Core.state.optString("phase"))){Core.error="Najpierw połącz się z aktywnym pokojem.";return;}
+  if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION},21);return;}
+  startTrackingService(true);
+ }
+ private void startTrackingService(boolean explicit){
+  if(explicit&&!Core.rememberTracking()){Core.error="Nie udało się zapisać ustawienia GPS.";return;}
+  if(!Core.wantsTracking()||Core.sessionInvalid)return;
+  try{startForegroundService(new Intent(this,TrackingService.class));}catch(Exception e){Core.error="Nie można uruchomić GPS: "+e.getMessage();return;}
+  if(explicit&&Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},22);
+ }
  @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==21){if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED)startTracking();else Core.error="Włącz dokładną lokalizację w ustawieniach Androida.";}}
  class Bridge {
  @JavascriptInterface public void profileAction(String op,String json){ProfileClient.action(op,json);}
@@ -40,10 +58,10 @@ public class MainActivity extends Activity {
  @JavascriptInterface public void checkUpdates(){runOnUiThread(()->updater.check(true));}
  @JavascriptInterface public void syncNow(){Core.scheduleSync(true);}
  @JavascriptInterface public void track(){runOnUiThread(()->startTracking());}
- @JavascriptInterface public void stop(){runOnUiThread(()->stopService(new Intent(MainActivity.this,TrackingService.class)));}
- @JavascriptInterface public void reset(){runOnUiThread(()->stopService(new Intent(MainActivity.this,TrackingService.class)));Core.queue.execute(()->Core.clear());}
+ @JavascriptInterface public void stop(){runOnUiThread(Core::stopTracking);}
+ @JavascriptInterface public void reset(){if(!Core.actionBusy.compareAndSet(false,true))return;Core.queue.execute(()->{try{Core.clear();}finally{Core.actionBusy.set(false);}});}
  @JavascriptInterface public void copyCode(){runOnUiThread(()->{android.content.ClipboardManager cm=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);cm.setPrimaryClip(ClipData.newPlainText("Kod pokoju",Core.get("code")));});}
  @JavascriptInterface public void dismiss(){Core.error="";}
- @JavascriptInterface public void send(String action,String json){if(!Core.actionBusy.compareAndSet(false,true))return;Core.queue.execute(()->{try{JSONObject b=new JSONObject(json);if(action.equals("create")||action.equals("join")){if(!Core.get("token").isEmpty())throw new Exception("Najpierw opuść obecny pokój.");String u=b.getString("url").trim().replaceAll("/+$","");Core.prefs.edit().putString("url",u).apply();b.remove("url");}boolean ok=Core.request(action,b);if(ok&&action.equals("create")&&!Core.get("code").isEmpty()&&Core.error.isEmpty()){String code=Core.get("code");runOnUiThread(()->{if(isFinishing()||isDestroyed())return;if(lobbyMedia!=null){lobbyMedia.sync();lobbyMedia.afterPlayback(()->showRoomCode(code));}else showRoomCode(code);});}}catch(Exception e){Core.error=e.getMessage();}finally{Core.actionBusy.set(false);}});}
+ @JavascriptInterface public void send(String action,String json){if(!Core.isEntry(action)&&!Core.canAct()){Core.error="Odzyskaj połączenie z pokojem przed wysłaniem polecenia.";Core.scheduleSync(false);return;}if(!Core.actionBusy.compareAndSet(false,true))return;Core.queue.execute(()->{try{JSONObject b=new JSONObject(json);if(Core.isEntry(action)){if(!Core.get("token").isEmpty()&&!(action.equals("resume")&&Core.sessionInvalid&&Core.get("code").equals(b.optString("code"))))throw new Exception("Najpierw opuść obecny pokój.");String u=b.getString("url").trim().replaceAll("/+$","");Core.prefs.edit().putString("url",u).apply();b.remove("url");}boolean ok=Core.request(action,b);if(ok&&action.equals("create")&&!Core.get("code").isEmpty()&&Core.error.isEmpty()){String code=Core.get("code");runOnUiThread(()->{if(isFinishing()||isDestroyed())return;if(lobbyMedia!=null){lobbyMedia.sync();lobbyMedia.afterPlayback(()->showRoomCode(code));}else showRoomCode(code);});}}catch(Exception e){Core.error=e.getMessage();}finally{Core.actionBusy.set(false);if(!Core.sessionInvalid&&!Core.connectionError.isEmpty())Core.scheduleSync(true);}});}
  }
 }

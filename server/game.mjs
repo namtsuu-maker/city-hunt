@@ -11,13 +11,45 @@ export function fresh(p,now){return p&&now-p.time<=20000&&p.acc<=25;}
 export const ENDGAME_BUFFER=50;
 // An ephemeral, audience-scoped lobby event. Never expose the recipient list to clients.
 const LOBBY_CLIP_TTL=120000;
+export const HOST_TIMEOUT=90000;
+export const PRESENCE_FRESH=20000;
+function presence(p,now){
+ if(p.left)return 'left';
+ if(!Number.isFinite(p.lastSeen))return 'unknown';
+ const age=Math.max(0,now-p.lastSeen);
+ return age<=PRESENCE_FRESH?'online':age<HOST_TIMEOUT?'waiting':'offline';
+}
+// Keep membership, teams and round order intact. Legacy rooms get a full grace period.
+function touchPresence(s,p,now){
+ if(!Number.isFinite(s.presenceSince))s.presenceSince=now;
+ p.lastSeen=now;
+ if(s.phase==='finished')return;
+ const host=s.players.find(x=>x.id===s.host);
+ if(host&&now-(host.lastSeen??s.presenceSince)<HOST_TIMEOUT)return;
+ const available=s.players.find(x=>presence(x,now)==='online');
+ if(available&&available.id!==s.host){
+  s.host=available.id;
+  s.hostChange={id:id(),at:now,host:available.id,reason:'offline'};
+ }
+}
+function resumePlayer(s,b,now){
+ // Only the Worker can attach profileLink after checking the secret credential.
+ if(!b.profileLink?.id)fail('Odzyskiwanie wymaga zalogowanego profilu BunSeek.');
+ const p=s.players.find(x=>x.profile?.id===b.profileLink.id&&!x.left);
+ if(!p)fail('Ten profil nie należy do tego pokoju.');
+ p.loc=null;
+ p.token=id()+id(); // invalidate the old device's room token
+ touchPresence(s,p,now);
+ updateEndgame(s,now);
+ return p;
+}
 function lobbyClip(s,p,now){
  if(p.name.trim().toLowerCase()!=='yuto')return;
  const event={id:id(),at:now,recipients:s.players.map(x=>x.id)};
  s.lobbyClips=[...(s.lobbyClips||[]).filter(e=>now-e.at<=LOBBY_CLIP_TTL),event].slice(-24);
 }
 function makePlayer(name){if(typeof name!=='string'||!name.trim()||name.trim().length>24)fail('Podaj nazwę (1–24 znaki).');return {id:id(),token:id()+id(),name:name.trim(),loc:null,team:"B"};}
-export function newRoom(name,now,options={}){const p=makePlayer(name);p.team="A";p.cardsV2=options.cardsV2===true;p.investigationV1=options.investigationV1===true;p.practiceCardsV1=options.practiceCardsV1===true;p.locationsV2=options.locationsV2===true;if(options.profileLink)p.profile=options.profileLink;const capacity=Number(options.capacity??4);if(!Number.isInteger(capacity)||capacity<2||capacity>8)fail("Wybierz 2–8 graczy.");const mode=options.mode??"solo";if(!["solo","teams"].includes(mode))fail("Nieprawidłowy tryb.");const s={created:now,host:p.id,players:[p],round:-1,phase:'lobby',scores:[],history:[],hand:[],offer:[],deck:[],zone:null,found:[],cooldown:0,curseUntil:0,thermo:null,endgame:false,settings:{hide:25,limit:120,radius:150,capacity,mode},confirmed:[]};lobbyClip(s,p,now);return s;}
+export function newRoom(name,now,options={}){const p=makePlayer(name);p.team="A";p.cardsV2=options.cardsV2===true;p.investigationV1=options.investigationV1===true;p.practiceCardsV1=options.practiceCardsV1===true;p.locationsV2=options.locationsV2===true;if(options.profileLink)p.profile=options.profileLink;const capacity=Number(options.capacity??4);if(!Number.isInteger(capacity)||capacity<2||capacity>8)fail("Wybierz 2–8 graczy.");const mode=options.mode??"solo";if(!["solo","teams"].includes(mode))fail("Nieprawidłowy tryb.");p.lastSeen=now;const s={created:now,presenceSince:now,host:p.id,players:[p],round:-1,phase:'lobby',scores:[],history:[],hand:[],offer:[],deck:[],zone:null,found:[],cooldown:0,curseUntil:0,thermo:null,endgame:false,settings:{hide:25,limit:120,radius:150,capacity,mode},confirmed:[]};lobbyClip(s,p,now);return s;}
 const mode=s=>s.settings.mode||'solo';
 const capacity=s=>s.settings.capacity||4;
 const hiders=s=>s.round<0?[]:mode(s)==='teams'?s.players.filter(p=>(p.team||'B')===(s.round===0?'A':'B')):s.players.slice(s.round,s.round+1);
@@ -82,7 +114,7 @@ export function finalResult(s){
  const players=s.players.map(p=>{const side=mode(s)==='teams'?'team-'+p.team:p.id,r=ranked.find(x=>x.id===side),v=p.progress;return {id:p.id,name:p.name,team:p.team,avatar:p.profile?.avatar||'bunny',frame:p.profile?.frame||'plain',winner:winnerIds.includes(side),rank:completed?r?.rank??null:null,hidden:v?.hidden??r?.seconds??null,bestHide:v?.bestHide??r?.seconds??null,found:v?.found??null,questions:v?.questions??null,meters:Number.isFinite(v?.meters)?Math.round(v.meters):null,bonus:r?.bonus??null,total:r?.total??null};});
  return {id:s.matchId||String(s.created),completed,practice:!!s.settings.practice,mode:mode(s),roundsDone:rows.length,roundsTotal:rounds(s),winners:players.filter(x=>x.winner).map(x=>({id:x.id,name:x.name,team:x.team,avatar:x.avatar,frame:x.frame})),ranking:ranked,players};
 }
-export function publicView(s,p,now){const hiding=isHider(s,p);return {now,lobbyClips:s.phase==='lobby'?(s.lobbyClips||[]).filter(e=>now-e.at<=LOBBY_CLIP_TTL&&e.recipients.includes(p.id)).map(e=>({id:e.id,at:e.at})):[],testQuestion:s.phase==='lobby'?(s.testQuestion||null):null,testRole:s.phase==='lobby'?(lobbyHider(s,p)?'hider':'seeker'):null,host:s.host===p.id,me:p.id,role:s.round<0?'lobby':hiding?'hider':'seeker',phase:s.phase,round:s.round+1,totalRounds:rounds(s),zoneLeader:hiding&&hiders(s)[0]?.id===p.id,confirmed:s.confirmed||[],hideUntil:s.hideUntil||0,searchStart:s.searchStart||0,searchEnd:s.searchEnd||0,settings:s.settings,locationCatalog:p.locationsV2?locationCatalog():undefined,curseNotices:!hiding&&s.phase==='search'?(s.curseNotices||[]).filter(e=>now-e.at<=30000):[],cardEffects:publicEffects(s,now),cardChallenge:activeChallenge(s,now),cardExtra:hiding?s.cardExtra||0:0,cardBank:hiding?s.cardBank||0:0,cardDelay:hiding?s.cardDelay||0:0,players:s.players.map(x=>({id:x.id,name:x.name,team:x.team||"B",...(x.profile?{avatar:x.profile.avatar,frame:x.profile.frame,title:x.profile.title}:{}),role:s.round<0?null:isHider(s,x)?'hider':'seeker',gpsStatus:s.phase==='search'?gpsQuality(x.loc,now):undefined,loc:(x.id===p.id||(s.phase==='search'&&!isHider(s,x)))&&fresh(x.loc,now)?x.loc:null})),zone:hiding?s.zone:null,history:s.history,hand:hiding?s.hand:[],offer:hiding?s.offer:[],offerKeep:hiding&&s.offer.length?(s.offerKeep||1):0,offerId:hiding&&s.offer.length?(s.offerId||null):null,waitingForCards:!!s.offer.length,handCount:s.hand.length,curseUntil:s.curseUntil,cooldown:s.cooldown,thermo:s.thermo,endgame:hiding&&s.phase==='search'&&!!s.endgame,endgameSerial:hiding&&s.phase==='search'?(s.endgameSerial||0):0,proximityKnown:hiding&&s.phase==='search'?!!s.proximityKnown:null,endgameBuffer:hiding?ENDGAME_BUFFER:null,motion:hiding&&s.phase==='search'&&s.endgame?(p.motion?.serial===s.endgameSerial&&p.motion.warning?'moved':!fresh(p.loc,now)||p.loc.acc>15||p.motion?.serial!==s.endgameSerial||!p.motion.anchor?'waiting':'watching'):undefined,scores:s.scores,result:finalResult(s),found:s.found,zoneSet:hiding&&!!s.zone};}
+export function publicView(s,p,now){const hiding=isHider(s,p);return {now,lobbyClips:s.phase==='lobby'?(s.lobbyClips||[]).filter(e=>now-e.at<=LOBBY_CLIP_TTL&&e.recipients.includes(p.id)).map(e=>({id:e.id,at:e.at})):[],testQuestion:s.phase==='lobby'?(s.testQuestion||null):null,testRole:s.phase==='lobby'?(lobbyHider(s,p)?'hider':'seeker'):null,host:s.host===p.id,hostId:s.host,hostChange:s.hostChange||null,me:p.id,role:s.round<0?'lobby':hiding?'hider':'seeker',phase:s.phase,round:s.round+1,totalRounds:rounds(s),zoneLeader:hiding&&hiders(s)[0]?.id===p.id,confirmed:s.confirmed||[],hideUntil:s.hideUntil||0,searchStart:s.searchStart||0,searchEnd:s.searchEnd||0,settings:s.settings,locationCatalog:p.locationsV2?locationCatalog():undefined,curseNotices:!hiding&&s.phase==='search'?(s.curseNotices||[]).filter(e=>now-e.at<=30000):[],cardEffects:publicEffects(s,now),cardChallenge:activeChallenge(s,now),cardExtra:hiding?s.cardExtra||0:0,cardBank:hiding?s.cardBank||0:0,cardDelay:hiding?s.cardDelay||0:0,players:s.players.map(x=>({id:x.id,name:x.name,team:x.team||"B",presence:presence(x,now),...(x.profile?{avatar:x.profile.avatar,frame:x.profile.frame,title:x.profile.title}:{}),role:s.round<0?null:isHider(s,x)?'hider':'seeker',gpsStatus:s.phase==='search'?gpsQuality(x.loc,now):undefined,loc:(x.id===p.id||(s.phase==='search'&&!isHider(s,x)))&&fresh(x.loc,now)?x.loc:null})),zone:hiding?s.zone:null,history:s.history,hand:hiding?s.hand:[],offer:hiding?s.offer:[],offerKeep:hiding&&s.offer.length?(s.offerKeep||1):0,offerId:hiding&&s.offer.length?(s.offerId||null):null,waitingForCards:!!s.offer.length,handCount:s.hand.length,curseUntil:s.curseUntil,cooldown:s.cooldown,thermo:s.thermo,endgame:hiding&&s.phase==='search'&&!!s.endgame,endgameSerial:hiding&&s.phase==='search'?(s.endgameSerial||0):0,proximityKnown:hiding&&s.phase==='search'?!!s.proximityKnown:null,endgameBuffer:hiding?ENDGAME_BUFFER:null,motion:hiding&&s.phase==='search'&&s.endgame?(p.motion?.serial===s.endgameSerial&&p.motion.warning?'moved':!fresh(p.loc,now)||p.loc.acc>15||p.motion?.serial!==s.endgameSerial||!p.motion.anchor?'waiting':'watching'):undefined,scores:s.scores,result:finalResult(s),found:s.found,zoneSet:hiding&&!!s.zone};}
 function curseNotice(s,p,c,now){
  s.curseSerial=(s.curseSerial||0)+1;
  const event={id:id(),serial:s.curseSerial,cardId:c.id,at:now,round:s.round+1,by:p.name,avatar:p.profile?.avatar||'bunny',frame:p.profile?.frame||'plain',name:c.name,description:c.description||('Blokuje wszystkie nowe pytania na '+c.value+' minut.'),type:c.type};
@@ -101,9 +133,9 @@ function question(s,p,now,entry,count){
  s.history.push({...entry,time:now,by:p.name,...(reward&&cardsEnabled?{draw:draw+(s.cardExtra||0),keep}:{})});
  if(cardsEnabled){const delay=(s.settings.practice?0:4)+(s.cardDelay||0);s.cooldown=delay?now+delay*60000:0;s.cardDelay=0;s.offer=s.settings.cardsV2?drawExpanded(s,draw+(s.cardExtra||0)):s.deck.splice(0,draw);s.offerKeep=Math.min(keep,s.offer.length);s.offerId=id();s.cardExtra=0;}
 }
-export function apply(s,token,action,b,now){if(action==='join'){if(s.phase!=='lobby'||s.players.length>=capacity(s))fail('Pokój pełny lub gra trwa.');if(b.profileLink&&s.players.some(x=>x.profile?.id===b.profileLink.id))fail("Ten profil jest już w pokoju.");const p=makePlayer(b.name);p.cardsV2=b.cardsV2===true;p.investigationV1=b.investigationV1===true;p.practiceCardsV1=b.practiceCardsV1===true;p.locationsV2=b.locationsV2===true;if(b.profileLink)p.profile=b.profileLink;s.players.push(p);lobbyClip(s,p,now);return p;}
-const p=s.players.find(x=>x.token===token);if(!p)fail('Nieprawidłowa sesja.');const hiding=isHider(s,p);
-if(action==='leave'){if(s.phase==='lobby'){s.testQuestion=null;s.players=s.players.filter(x=>x.id!==p.id);if(s.host===p.id)s.host=s.players[0]?.id||null;}else if(s.phase==='finished'){p.loc=null;p.token=id();}else fail('Podczas rundy użyj Zakończ grę lub zatrzymaj GPS.');return p;}
+export function apply(s,token,action,b,now){if(action==='resume')return resumePlayer(s,b,now);if(action==='join'){if(s.phase!=='lobby'||s.players.length>=capacity(s))fail('Pokój pełny lub gra trwa.');if(b.profileLink&&s.players.some(x=>x.profile?.id===b.profileLink.id))fail("Ten profil jest już w pokoju.");const p=makePlayer(b.name);p.cardsV2=b.cardsV2===true;p.investigationV1=b.investigationV1===true;p.practiceCardsV1=b.practiceCardsV1===true;p.locationsV2=b.locationsV2===true;if(b.profileLink)p.profile=b.profileLink;s.players.push(p);touchPresence(s,p,now);lobbyClip(s,p,now);return p;}
+const p=s.players.find(x=>x.token===token&&!x.left);if(!p)fail('Nieprawidłowa sesja.');touchPresence(s,p,now);const hiding=isHider(s,p);
+if(action==='leave'){if(s.phase==='lobby'){s.testQuestion=null;s.players=s.players.filter(x=>x.id!==p.id);if(s.host===p.id){const next=s.players.find(x=>presence(x,now)==='online')||s.players[0];s.host=next?.id||null;s.hostChange=next?{id:id(),at:now,host:next.id,reason:'left'}:null;}}else if(s.phase==='finished'){p.loc=null;p.token=id();p.left=true;}else fail('Podczas rundy użyj Zakończ grę lub zatrzymaj GPS.');return p;}
 if(action==='abort'){if(p.id!==s.host)fail('Tylko gospodarz.');if(s.phase==='finished')return p;s.aborted=true;s.phase='finished';s.zone=null;s.hand=[];s.offer=[];s.thermo=null;for(const x of s.players){x.loc=null;delete x.motion;}return p;}
 if(action==='team'){if(s.phase!=='lobby'||mode(s)!=='teams')fail('Drużyny wybiera się w poczekalni.');if(p.id!==s.host)fail('Tylko gospodarz przydziela drużyny.');if(!['A','B'].includes(b.team))fail('Nieprawidłowa drużyna.');const target=b.id?s.players.find(x=>x.id===b.id):p;if(!target)fail('Nie znaleziono gracza.');if(target.team!==b.team){target.team=b.team;s.testQuestion=null;}return p;}
 if(action==='testAsk'){
