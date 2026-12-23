@@ -1,0 +1,424 @@
+name: BunSeek 0.5.2
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: cityhunt-release
+  cancel-in-progress: false
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Apply BunSeek 0.5.2 - part 1
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'BUNSEEK_PY'
+          from pathlib import Path
+          import hashlib,json
+          def digest(text):
+              return hashlib.sha256(text.encode('utf-8')).hexdigest()
+          def patch(filename,base,updated,edits):
+              path=Path(filename)
+              current=path.read_text(encoding='utf-8') if path.exists() else ''
+              if digest(current)==updated:
+                  print(filename,'already at 0.5.2')
+                  return
+              if digest(current)!=base:
+                  raise SystemExit('Unexpected base for '+filename+' (expected 0.5.1). No changes pushed.')
+              for start,end,content in reversed(edits):
+                  current=current[:start]+content+current[end:]
+              if digest(current)!=updated:
+                  raise SystemExit('Failed to validate '+filename)
+              path.write_text(current,encoding='utf-8')
+              print(filename,'verified')
+          patch('android/app/build.gradle',
+            '937e8b72f5951cace41e3c5fd98af5ccc494a9b18107942ca5f970378cfd86ad',
+            'e0041b12121d30068e7fc026089b7b6eb1064e0d43d8a6c9bb7c3b1982ec30aa',[
+              (108,200,"  applicationId 'pl.cityhunt'; minSdk 26; targetSdk 35; versionCode 31; versionName '0.5.2'\n"),
+          ])
+          patch('android/app/src/main/assets/index.html',
+            '88b4f747ab868c4a15bfab385916e0edfeca07a0798cb9def277cd556648d9f2',
+            'c5dc03c1e0fc6511d3d549a5e59dd5a208e481f5c60a7d8a8826d335dad8e64b',[
+              (41727,41727,'  .offer-timer{margin:8px 0;padding:12px;border:1px solid var(--accent);border-radius:13px;background:var(--surface);font-size:13px;line-height:1.5}\n .offer-timer[data-urgent=true]{border-color:#d24458}\n #difficultyActive{font-weight:600;margin:8px 0}\n .inv-cat .inv-cost{font-weight:700;line-height:1.35}\n'),
+              (46283,46283,'difficultyActive" class="settingsnote hidden"></div><div id="'),
+              (49356,49376,'div id="difficultySettings"><label for="difficulty">Trudność dla szukających</label><select id="difficult'),
+              (49396,49396,';margin:5px 0 7px" onchange="drawDifficulty()"><option value="easy">Łatwy</option><option value="normal" selected>Standardowy</option><option value="hard">Trudny</option></select><p class="settingsnote" id="difficultyHint"></p></div><button class="primary" style="width:100%'),
+              (49583,49583,",tacticsV1:true,difficulty:val('difficulty')"),
+              (50454,50454,'id="challengeRetry" class="settingsnote" role="status"></p><p '),
+              (51949,51949,'Timer" class="offer-timer hidden" role="status"></div><button id="skipOffer" class="hidden" style="width:100%;margin:5px 0 10px" onclick="if(confirm(\'Pominąć pozostałe karty z doboru?\'))send(\'skipOffer\',{id:S.offerId})">Pomiń pozostałe karty</button><div id="offer'),
+              (55653,55654,'6'),
+              (55672,55709,'30 kart podstawowych i 6 nowych kl'),
+              (55710,55712,'tw. Nowe kl'),
+              (55713,55715,'twy oraz poziomy trudności wymagają'),
+              (55725,55726,'5'),
+              (55727,55741,'2 u wszystkich graczy'),
+              (55770,55794,''),
+              (63184,63444,"function enter(create){send(create?'create':'join',{url:val('url'),name:val('name'),code:val('codeInput').replace(/[\\s-]/g,'').toUpperCase(),capacity:+val('capacity'),mode:val('mode'),cardsV2:true,investigationV1:true,practiceCardsV1:true,locationsV2:true,tacticsV1:true});}\n"),
+              (63744,63798," send('resume',{url:saved?snap.url:val('url'),code,tacticsV1:true});\n"),
+              (70471,70471,',{"key":"ruler3","name":"Zaczarowana linijka","rarity":"uncommon","face":"mischief","prop":"compass","effect":"measure","value":3,"description":"Blokuje pytania o odległość od pojedynczego punktu na 3 minuty.","type":"curse"},{"key":"mirror3","name":"Krzywe lustro","rarity":"uncommon","face":"confused","prop":"spark","effect":"compare","value":3,"description":"Blokuje porównywanie dwóch punktów odniesienia na 3 minuty.","type":"curse"},{"key":"sign4","name":"Zamienione drogowskazy","rarity":"rare","face":"mischief","prop":"compass","effect":"match","value":4,"description":"Blokuje pytania o najbliższy punkt z grupy na 4 minuty.","type":"curse"},{"key":"veil4","name":"Zasłona z chmurek","rarity":"rare","face":"cozy","prop":"cloud","effect":"scan","value":4,"description":"Blokuje skany lokalne (50 i 100 m) na 4 minuty.","type":"curse"},{"key":"atlas4","name":"Zamknięty atlas","rarity":"epic","face":"mischief","prop":"cards","effect":"atlas","value":4,"description":"Blokuje pomiary, porównania oraz dopasowania punktów na 4 minuty.","type":"curse"},{"key":"range4","name":"Skrócony zasięg","rarity":"rare","face":"wink","prop":"radar","effect":"wideRadar","value":4,"description":"Blokuje radary o promieniu większym niż 500 m na 4 minuty. Mniejsze radary i skany pozostają dostępne.","type":"curse"}'),
+              (77964,77964,"if(x.type==='curse'||x.type==='challenge')b.dataset.curseUse='1';"),
+              (78641,78641,";b.dataset.offerChoose='1'"),
+              (82841,82841,'\n '),
+              (82888,82888,' i skan'),
+              (82934,82934,",measure:'Pomiary',compare:'Porównania',match:'Dopasowania',scan:'Skan lokalny',atlas:'Pomiary, porównania i dopasowania',wideRadar:'Radar > 500 m'"),
+              (82936,82936,'\n '),
+              (82993,82993,'\n '),
+              (83081,83081,'\n '),
+              (83180,83180,'\n '),
+              (83250,83609,'\n '),
+              (83696,83741,'\n const grace=S.curseReadyAt>now&&!effects.length&&!(q?.until>now)&&!S.cardDelay;\n '),
+              (83750,83759,"ExtraStatus',S.role==='hider'&&S.phase==='search'?[effect"),
+              (83760,83768,"ext,(q?.until>now)?'Wy"),
+              (83769,83775,"wanie: '+time((q.until-now)/1000):'',grace?'Kolejna klątwa za"),
+              (83789,83796,'S.curseReadyAt'),
+              (83811,83811,"':'',(S.cardExtra||0)?'Dodatkowe karty: '+S.cardExtra:'',(S.cardBank||0)?'Zapisany bonus: +'+S.cardBank+' min':'',(S.cardDelay||0)?'Następny cooldown: +'+S.cardDelay+' min':''].filter(Boolean).join('"),
+              (83813,83813," '):'');\n show('cardChallengePanel',active);\n if(active){\n  const remaining=Math.max(0,Math.ceil((q.until-now)/1000)),retry=Math.max(0,Math.ceil((Math.min(q.retryAt||0,q.until)-now)/1000));\n  txt('cardChallengeTime','Pozostało '+remaining+' s · po upływie czasu"),
+              (83852,83852,"\n  txt('challengeRetry',retry?'Nietrafiona odpowiedź. Następna próba za '+retry+' s.':'');\n  "),
+              (84095,84095,"\n  for(const b of $('cardChallengeChoices').children)b.disabled=retry>0||!!snap.actionBusy;\n "),
+              (84121,84121,'\n '),
+              (84196,84205,"\n const seconds=Math.max(0,Math.ceil(((S.offerUntil||0)-now)/1000));\n show('offerTimer',pending&&!!S.offerUntil);show('skipOffer',pending&&!!S.balance);\n if(pending&&S.offerUntil){txt('offerTimer',seconds?'"),
+              (84206,84236,"zas wyboru: '+seconds+' s · po czasie wolne miejsca w ręce zostaną uzupełnione automatycznie.':'Oczekuję na potwierdzenie automatycznego wyboru przez serwer.');"),
+              (84239,84337,"offerTimer').dataset.urgent=String(seconds<=15"),
+              (84341,84341," $('skipOffer').disabled=!!snap.actionBusy||!!S.offerUntil&&seconds===0;\n show('newCardNotice',pending);if(pending)txt('newCardNotice','♡ Nowe karty — otwórz talię'+(S.offerUntil?' · '+seconds+' s':''));\n for(const b of $('offers').querySelectorAll('[data-offer-choose]'))b.disabled=!!snap.actionBusy||((S.hand||[]).length>=5&&!discard)||!!S.offerUntil&&seconds===0;\n for(const b of $('cards').querySelectorAll('[data-curse-use]'))b.disabled=pending||!!snap.actionBusy||!!effects.length||!!(q?.until>now)||!!S.cardDelay||!!grace;\n const nav=$('bottomNav').querySelector('[data-page-nav=cards]');if(nav)nav.classList.toggle('has-offer',pending);\n}\n"),
+              (125770,125771,'2'),
+              (130271,130490,"function invAction(label,action,getArgs=()=>({})){const b=button(label,()=>{if(snap.actionBusy)return;send(action,getArgs());});b.className='primary inv-send';b.dataset.action=action;b.questionArgs=getArgs;$('invDetail').append(b);return b;}\n"),
+              (130557,131074,"function questionReward(category){const c=invCats.find(x=>x.id===category),q=S.balance?.questions?.[category];return q||(S.settings?.practice&&!S.settings?.practiceCardsV1?{draw:0,keep:0,minutes:0}:{draw:c.cost[0],keep:c.cost[1],minutes:S.settings?.practice?0:4});}\nfunction questionLock(kind,action,args={}){\n return kind===action||(kind==='radar'&&action==='scan')||(kind==='atlas'&&['measure','compare','match'].includes(action))||(kind==='wideRadar'&&action==='radar'&&Number(args.radius)>500);\n}\nfunction drawDifficulty(){\n const ready=S.tacticsReady===true,active=!!S.balance;\n $('difficulty').disabled=!ready;\n const v=val('difficulty'),descs={easy:'2–4 min przerwy, mniej kart dla chowających.',normal:'3–5 min przerwy, standardowe nagrody.',hard:'5–7 min przerwy, dodatkowa karta w doborze.'};\n txt('difficultyHint',ready?(descs[v]||descs.normal)+' Tryb próbny: bez zwykłej przerwy.':'Nowe zasady wymagają wszystkich graczy w 0.5.2. Przy starszych klientach zachowujemy dotychczasowe zasady.');\n show('difficultyActive',active);if(active)txt('difficultyActive',S.balance.name+(S.settings?.practice?' · tryb próbny':''));\n}\nfunction invBuildDetail(){const c=invCats.find(x=>x.id===invSelected);const d=$('invDetail');d.replaceChildren(make('h3',c.name));const cost=make('div','','inv-rewards'),r=questionReward(c.id);cost.append(make('b',String(r.draw)),make('span','dobierz →'),make('b',String(r.keep)),make('span','zachowaj'));d.append(cost);if(S.balance)d.append(make('small','Zwykła przerwa: '+r.minutes+' min · nagroda chowających.','inv-hint'));d.append(make('p',S.settings?.practice?(S.settings.practiceCardsV1?'Tryb próbny: karty aktywne, bez zwykłego cooldownu.':'Starszy klient: tryb próbny bez kart i cooldownu.'):'Nagroda chowającego za odpowiedź.','inv-hint'));\n"),
+              (133095,133316," if(c.id==='scan'){const r=invSelect('Promień lokalny',invNum([50,100]));d.append(make('p','Dokładne pytanie lokalne. Nagrodę pokazano powyżej.','inv-hint'));invAction('Wykonaj skan lokalny','scan',()=>({radius:+r.value}));}\n"),
+              (134728,134728,",'inv-cost'"),
+              (134833,134833,'{'),
+              (134900,134900,"if(b.dataset.cat!=='photo'){const r=questionReward(b.dataset.cat);b.querySelector('.inv-cost').textContent=r.draw+' → '+r.keep+' kart'+(S.balance?' · '+r.minutes+' min':'');}}"),
+              (135068,135068,',S.balance?.difficulty'),
+              (135236,135236,"+(S.offerUntil?' · '+Math.max(0,Math.ceil((S.offerUntil-now)/1000))+' s'"),
+              (135237,135237,"''):"),
+              (135311,135313,": '+time((S.cooldown-now)/1000)"),
+              (135639,135665,''),
+              (135719,135730,'until>now'),
+              (135732,135743,'questionLock(e.kind,a,b.questionArgs?.()||{})'),
+              (146850,146850,'drawDifficulty();'),
+          ])
+          patch('server/balance.mjs',
+            'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+            '4a2f389eca00b01c879d6a011cd6ec4679bab4686bcc92399ed83acdeed2b449',[
+              (0,0,"import {REWARDS} from './investigation.mjs';\nexport const OFFER_TIMEOUT=75000;\nexport const CURSE_GRACE=30000;\nexport const CHALLENGE_RETRY=8000;\nexport const LEVELS=Object.freeze({\n easy:{name:'Łatwy dla szukających',draw:-1,delay:-1},\n normal:{name:'Standardowy',draw:0,delay:0},\n hard:{name:'Trudny dla szukających',draw:1,delay:2}\n});\nconst minutes={radar:3,direction:3,thermo:4,measure:4,compare:4,match:4,scan:5};\nexport function validLevel(level){return typeof level==='string'&&Object.hasOwn(LEVELS,level);}\nexport function terms(settings,type,legacyCount=2){\n const reward=settings.investigationV1?REWARDS[type]:null;\n const modern=settings.tacticsV1===true,level=validLevel(settings.difficulty)?LEVELS[settings.difficulty]:LEVELS.normal;\n const enabled=!settings.practice||settings.practiceCardsV1;\n if(!enabled)return {draw:0,keep:0,minutes:0};\n const draw=Math.max(1,(reward?.[0]??legacyCount)+(modern?level.draw:0));\n const keep=Math.min(draw,(reward?.[1]??1)-(modern&&level===LEVELS.easy&&type==='scan'?1:0));\n return {draw,keep,minutes:settings.practice?0:modern?Math.max(1,(minutes[type]??4)+level.delay):4};\n}\nexport function balanceView(settings){\n if(!settings.tacticsV1)return null;\n return {difficulty:settings.difficulty,name:LEVELS[settings.difficulty]?.name||LEVELS.normal.name,\n  offerSeconds:OFFER_TIMEOUT/1000,curseGraceSeconds:CURSE_GRACE/1000,\n  questions:Object.fromEntries(Object.keys(REWARDS).map(type=>[type,terms(settings,type)]))};\n}\n// Legacy radar curses also cover scanning. New curses have individually scoped blocks.\nexport function blocksQuestion(kind,action,args={}){\n return kind===action||(kind==='radar'&&action==='scan')||\n  (kind==='atlas'&&['measure','compare','match'].includes(action))||\n  (kind==='wideRadar'&&action==='radar'&&Number(args.radius)>500);\n}\n"),
+          ])
+          patch('server/cards.mjs',
+            'cd386236c44d89ae213c80b7662a7c8559cba56a5ad778364fc74ba1c012d8dc',
+            '0fb07443cfa22c6164589ddc00d54ddb9f532d8d1d06b80897ef6ab529a1125a',[
+              (5831,5831,'export const TACTICAL_CATALOG = [{"key":"ruler3","name":"Zaczarowana linijka","rarity":"uncommon","face":"mischief","prop":"compass","effect":"measure","value":3,"description":"Blokuje pytania o odległość od pojedynczego punktu na 3 minuty.","type":"curse"},{"key":"mirror3","name":"Krzywe lustro","rarity":"uncommon","face":"confused","prop":"spark","effect":"compare","value":3,"description":"Blokuje porównywanie dwóch punktów odniesienia na 3 minuty.","type":"curse"},{"key":"sign4","name":"Zamienione drogowskazy","rarity":"rare","face":"mischief","prop":"compass","effect":"match","value":4,"description":"Blokuje pytania o najbliższy punkt z grupy na 4 minuty.","type":"curse"},{"key":"veil4","name":"Zasłona z chmurek","rarity":"rare","face":"cozy","prop":"cloud","effect":"scan","value":4,"description":"Blokuje skany lokalne (50 i 100 m) na 4 minuty.","type":"curse"},{"key":"atlas4","name":"Zamknięty atlas","rarity":"epic","face":"mischief","prop":"cards","effect":"atlas","value":4,"description":"Blokuje pomiary, porównania oraz dopasowania punktów na 4 minuty.","type":"curse"},{"key":"range4","name":"Skrócony zasięg","rarity":"rare","face":"wink","prop":"radar","effect":"wideRadar","value":4,"description":"Blokuje radary o promieniu większym niż 500 m na 4 minuty. Mniejsze radary i skany pozostają dostępne.","type":"curse"}];\n'),
+              (5980,6315,'export function expandedDeck(tactics=false){const catalog=tactics?[...CATALOG,...TACTICAL_CATALOG]:CATALOG;const d=catalog.flatMap(c=>Array.from({length:weights[c.rarity]},()=>({...c,id:crypto.randomUUID()})));for(let i=d.length-1;i>0;i--){const j=randomInt(i+1);[d[i],d[j]]=[d[j],d[i]];}return d;}\nexport function drawExpanded(s,n){if(s.deck.length<n)s.deck.push(...expandedDeck(s.settings?.tacticsV1===true));return s.deck.splice(0,n);}\n'),
+              (6484,6680,"export function activeChallenge(s,now){if(s.phase!=='search')return null;const c=s.cardChallenge;return c&&c.until>now?{id:c.id,prompt:c.prompt,options:c.options,until:c.until,name:c.name,...(s.settings.tacticsV1?{retryAt:c.retryAt||0}:{})}:null;}\n"),
+          ])
+
+          BUNSEEK_PY
+      - name: Apply BunSeek 0.5.2 - part 2
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'BUNSEEK_PY'
+          from pathlib import Path
+          import hashlib,json
+          def digest(text):
+              return hashlib.sha256(text.encode('utf-8')).hexdigest()
+          def patch(filename,base,updated,edits):
+              path=Path(filename)
+              current=path.read_text(encoding='utf-8') if path.exists() else ''
+              if digest(current)==updated:
+                  print(filename,'already at 0.5.2')
+                  return
+              if digest(current)!=base:
+                  raise SystemExit('Unexpected base for '+filename+' (expected 0.5.1). No changes pushed.')
+              for start,end,content in reversed(edits):
+                  current=current[:start]+content+current[end:]
+              if digest(current)!=updated:
+                  raise SystemExit('Failed to validate '+filename)
+              path.write_text(current,encoding='utf-8')
+              print(filename,'verified')
+          patch('server/game.mjs',
+            '7f0e2afdd752427fb96aaa4673836a8b9733a9698a5f2f1d47eb3e7ac320f98a',
+            'af768348b13ee30d2871709e0da088eb657ea5edf9cb8eb3d03598a0010dd6cc',[
+              (0,145,"import {landmark,groupPoints,nearest,locationCatalog,LOCATION_VERSION,NEW_RADII,SCAN_RADII,THERMO_DISTANCES} from './investigation.mjs';\n"),
+              (244,244,"import {OFFER_TIMEOUT,CURSE_GRACE,CHALLENGE_RETRY,validLevel,terms,balanceView,blocksQuestion} from './balance.mjs';\n"),
+              (2440,2440,' if(s.settings.tacticsV1&&b.tacticsV1!==true)fail("Zaktualizuj aplikację do 0.5.2, aby odzyskać pokój.");\n if(s.phase==="lobby")p.tacticsV1=b.tacticsV1===true;\n'),
+              (3251,3251,'===true;p.tacticsV1=options.tacticsV1'),
+              (8297,8297,"tacticsReady:s.phase==='lobby'&&s.players.every(x=>x.tacticsV1===true&&x.locationsV2===true&&x.investigationV1===true&&x.cardsV2===true),balance:balanceView(s.settings),offerUntil:s.settings.tacticsV1&&s.offer.length?s.offerUntil||0:0,curseReadyAt:hiding&&s.settings.tacticsV1?s.curseReadyAt||0:0,"),
+              (10223,10805,"function resetRound(s,now){s.lobbyClips=[];s.curseNotices=[];s.curseSerial=0;s.testQuestion=null;s.round++;s.phase='hide';s.hideUntil=now+s.settings.hide*60000;s.searchStart=0;s.searchEnd=0;s.zone=null;s.history=[];s.hand=[];s.offer=[];s.offerKeep=0;s.offerId=null;s.offerUntil=0;s.curseReadyAt=0;s.deck=s.settings.cardsV2?expandedDeck(s.settings.tacticsV1===true):deck();s.cardLocks={};s.cardChallenge=null;s.cardExtra=0;s.cardDelay=0;s.cardBank=0;s.found=[];s.confirmed=[];s.cooldown=0;s.curseUntil=0;s.thermo=null;s.endgame=false;s.endgameSerial=0;s.stopAt=0;s.proximityKnown=false;for(const p of s.players){p.loc=null;delete p.motion;}}\n"),
+              (12315,12325,'clearOffer(s)'),
+              (12650,12650,'expireOffer(s,s.searchEnd);'),
+              (12677,12677,'const expired=expireOffer(s,now);'),
+              (12704,12704,'||expired'),
+              (12816,12816,"function clearOffer(s){s.offer=[];s.offerKeep=0;s.offerId=null;s.offerUntil=0;}\nfunction beginOffer(s,now,draw,keep){\n s.offer=s.settings.cardsV2?drawExpanded(s,draw):s.deck.splice(0,draw);\n s.offerKeep=Math.min(keep,s.offer.length);s.offerId=s.offer.length?id():null;\n s.offerUntil=s.settings.tacticsV1&&s.offer.length?now+OFFER_TIMEOUT:0;\n}\nfunction expireOffer(s,now){\n if(s.phase!=='search'||!s.settings.tacticsV1||!s.offer.length||!s.offerUntil||now<s.offerUntil)return false;\n // Auto-keep only into free slots. Never discard an existing hand card.\n const count=Math.max(0,Math.min(s.offerKeep||1,s.offer.length,5-s.hand.length));\n s.hand.push(...s.offer.slice(0,count));clearOffer(s);return true;\n}\n"),
+              (12895,13477,' const reward=terms(s.settings,entry.type,count),cardsEnabled=!s.settings.practice||s.settings.practiceCardsV1;\n const draw=reward.draw+(s.cardExtra||0),keep=reward.keep;\n s.history.push({...entry,time:now,by:p.name,...(s.settings.investigationV1&&cardsEnabled?{draw,keep,...(s.settings.tacticsV1?{cooldownMinutes:reward.minutes+(s.cardDelay||0)}:{})}:{})});\n if(cardsEnabled){\n  const extraDelay=s.cardDelay||0,delay=reward.minutes+extraDelay;\n  s.cooldown=delay?now+delay*60000:0;s.cardDelay=0;\n  if(extraDelay&&s.settings.tacticsV1)s.curseReadyAt=now+CURSE_GRACE;\n  beginOffer(s,now,draw,keep);s.cardExtra=0;\n }\n'),
+              (13479,13517,'function canCastCurse(s'),
+              (13523,13613,'\n if(now<s.curseUntil'),
+              (13615,13615,"publicEffects(s,now).length||activeChallenge(s,now)||s.cardDelay)fail('Klątwy i wyzwania nie kumulują się.');\n if(s.settings.tacticsV1&&now<(s.curseReadyAt||0))fail('Odczekaj chwilę przed kolejną klątwą.');\n}\n\nexport function apply(s,token,action,b,now){if(action==='resume')return resumePlayer(s,b,now);if(action==='join'){if(s.phase!=='lobby'||"),
+              (13954,13954,'===true;p.tacticsV1=b.tacticsV1'),
+              (14184,14184,'expireOffer(s,now);'),
+              (14638,14880,"if(action==='abort'){if(p.id!==s.host)fail('Tylko gospodarz.');if(s.phase==='finished')return p;s.aborted=true;s.phase='finished';s.zone=null;s.hand=[];clearOffer(s);s.thermo=null;for(const x of s.players){x.loc=null;delete x.motion;}return p;}\n"),
+              (16233,16233,".');if(b.tacticsV1===true&&b.difficulty!=null&&!validLevel(b.difficulty))fail('Nieprawidłowy poziom trudności"),
+              (16995,16995,"settings.tacticsV1=s.settings.locationsV2&&b.tacticsV1===true&&s.players.every(x=>x.tacticsV1===true);s.settings.difficulty=s.settings.tacticsV1?(b.difficulty||'normal'):'normal';s."),
+              (18419,18874,"if(action==='choose'){if(!hiding||!s.offer.length)fail('Brak kart do wyboru.');const c=s.offer.find(c=>c.id===b.id);if(!c)fail('Nieprawidłowa karta.');if(s.hand.length>=5){const i=s.hand.findIndex(c=>c.id===b.discard);if(i<0)fail('Wybierz kartę do odrzucenia.');s.hand.splice(i,1);}s.hand.push(c);s.offerKeep=Math.max(0,(s.offerKeep||1)-1);s.offer=s.offerKeep?s.offer.filter(x=>x.id!==c.id):[];if(!s.offer.length)clearOffer(s);return p;}\nif(action==='skipOffer'){if(!s.settings.tacticsV1||!hiding||!s.offer.length||b.id!==s.offerId)fail('Brak aktywnego doboru do pominięcia.');clearOffer(s);return p;}\n"),
+              (19456,19589,'  canCastCurse(s,now);\n'),
+              (19762,19762,"  if(s.settings.tacticsV1&&c.effect!=='delay')s.curseReadyAt=now+c.value*60000+CURSE_GRACE;\n"),
+              (20245,20339,"  else if(c.effect==='redraw'){beginOffer(s,now,c.value,1);}\n"),
+              (20471,20604,'  canCastCurse(s,now);\n'),
+              (20644,20644,'  if(s.settings.tacticsV1)s.curseReadyAt=s.cardChallenge.until+CURSE_GRACE;\n'),
+              (20746,21029,"if(action==='solveCard'){const c=s.cardChallenge;if(hiding||!c||c.id!==b.id||c.until<=now||!Number.isInteger(b.answer)||!c.options.includes(b.answer))fail('Wyzwanie nieaktywne.');if(s.settings.tacticsV1&&now<(c.retryAt||0))fail('Poczekaj na kolejną próbę.');if(b.answer!==c.answer){if(!s.settings.tacticsV1)fail('Niepoprawna odpowiedź. Spróbuj ponownie.');c.retryAt=now+CHALLENGE_RETRY;return p;}s.cardChallenge=null;if(s.settings.tacticsV1)s.curseReadyAt=now+CURSE_GRACE;return p;}\n"),
+              (22122,22235,"if(publicEffects(s,now).some(e=>blocksQuestion(e.kind,action,b)))fail('To pytanie jest chwilowo zablokowane przez klątwę.');\n"),
+          ])
+          patch('server/tactics-ui.test.mjs',
+            'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+            'f5ec465fa3fa4068a6d3f2109e319b548ed939d2b73af91c3dc8256a73ec18d4',[
+              (0,0,'import {test} from \'node:test\';\nimport assert from \'node:assert/strict\';\nimport {readFileSync} from \'node:fs\';\nimport {runInNewContext} from \'node:vm\';\nimport {CATALOG,TACTICAL_CATALOG} from \'./cards.mjs\';\nimport {balanceView,blocksQuestion} from \'./balance.mjs\';\nconst html=readFileSync(new URL(\'../android/app/src/main/assets/index.html\',import.meta.url),\'utf8\');\nconst js=html.match(/<script>([\\s\\S]*?)<\\/script>/)[1];\nconst section=(a,b)=>js.slice(js.indexOf(a),js.indexOf(b,js.indexOf(a)));\ntest(\'UI catalog exactly matches server card descriptions and keys\',()=>{\n const catalog=JSON.parse(js.match(/const cardCatalog=(\\[.*?\\]);/)[1]);\n assert.deepEqual(catalog,[...CATALOG,...TACTICAL_CATALOG]);assert.match(html,/Atlas kart · 36 kart/);\n});\nfunction setup(){\n const els={},el=id=>els[id]??={textContent:\'\',value:\'\',dataset:{},children:[],classList:{toggle(){}},querySelector(){return null;},querySelectorAll(){return this.children;},replaceChildren(...nodes){this.children=nodes;}};\n const build=(name,onclick)=>({name,onclick,disabled:false});\n const ctx={el,$:el,txt:(id,value)=>{el(id).textContent=value;},show:(id,value)=>{el(id).hidden=!value;},val:id=>el(id).value,time:n=>String(Math.floor(n)),button:build,send:()=>{},S:{},snap:{},cardChallengeKey:\'\'};\n runInNewContext(section(\'const invCats=[\',\'function investigationHistory(\')+section(\'function questionReward(\',\'function invBuildDetail(\')+section(\'function cardStatus(now){\',\'function cardLibrary(\'),ctx);\n return {els,ctx,run:c=>runInNewContext(c,ctx)};\n}\ntest(\'all displayed rewards match actual selected server difficulty and legacy fallback\',()=>{\n const {els,ctx,run}=setup();\n for(const difficulty of [\'easy\',\'normal\',\'hard\']){\n  ctx.S={settings:{tacticsV1:true,investigationV1:true,difficulty},tacticsReady:true};\n  ctx.S.balance=balanceView(ctx.S.settings);run("el(\'difficulty\').value=\'"+difficulty+"\';drawDifficulty()");\n  for(const category of [\'radar\',\'direction\',\'thermo\',\'measure\',\'compare\',\'match\',\'scan\']){\n   // Comparison shares the measurement detail in this UI.\n   if(category===\'compare\')continue;\n   assert.deepEqual({...run("questionReward(\'"+category+"\')")},ctx.S.balance.questions[category]);\n  }\n  assert.equal(els.difficulty.disabled,false);assert.equal(els.difficultyActive.textContent,ctx.S.balance.name);\n }\n ctx.S={settings:{},tacticsReady:false};run(\'drawDifficulty()\');assert.equal(els.difficulty.disabled,true);\n assert.match(els.difficultyHint.textContent,/dotychczasowe/);\n});\ntest(\'UI lock predicates match server for every scoped curse and radar radius\',()=>{\n const {run,ctx}=setup();\n for(const kind of [\'radar\',\'scan\',\'atlas\',\'wideRadar\',\'compare\',\'match\',\'measure\',\'direction\',\'thermoStart\']){\n  for(const action of [\'radar\',\'scan\',\'compare\',\'match\',\'measure\',\'direction\',\'thermoStart\',\'thermoEnd\']){\n   for(const radius of [100,500,750,1500]){\n    ctx.kind=kind;ctx.action=action;ctx.args={radius};\n    assert.equal(run(\'questionLock(kind,action,args)\'),blocksQuestion(kind,action,ctx.args));\n   }\n  }\n }\n});\ntest(\'card timer and incorrect guess delay update without rebuilding cards\',()=>{\n const {ctx,els,run}=setup();\n ctx.S={role:\'hider\',phase:\'search\',offer:[{id:\'one\'}],offerUntil:76000,balance:{},curseReadyAt:31000};\n run(\'cardStatus(1000)\');assert.equal(els.offerTimer.hidden,false);assert.match(els.offerTimer.textContent,/75 s/);assert.equal(els.skipOffer.hidden,false);\n run(\'cardStatus(76000)\');assert.equal(els.skipOffer.disabled,true);\n ctx.S={role:\'seeker\',phase:\'search\',offer:[],cardChallenge:{id:\'q\',prompt:\'1+1?\',options:[2,3],until:45000,retryAt:9000}};\n run(\'cardStatus(1000)\');assert.match(els.challengeRetry.textContent,/8 s/);assert.ok(els.cardChallengeChoices.children.every(b=>b.disabled));\n run(\'cardStatus(9000)\');assert.ok(els.cardChallengeChoices.children.every(b=>!b.disabled));assert.equal(els.challengeRetry.textContent,\'\');\n});\n'),
+          ])
+
+          BUNSEEK_PY
+      - name: Apply BunSeek 0.5.2 - part 3
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'BUNSEEK_PY'
+          from pathlib import Path
+          import hashlib,json
+          def digest(text):
+              return hashlib.sha256(text.encode('utf-8')).hexdigest()
+          def patch(filename,base,updated,edits):
+              path=Path(filename)
+              current=path.read_text(encoding='utf-8') if path.exists() else ''
+              if digest(current)==updated:
+                  print(filename,'already at 0.5.2')
+                  return
+              if digest(current)!=base:
+                  raise SystemExit('Unexpected base for '+filename+' (expected 0.5.1). No changes pushed.')
+              for start,end,content in reversed(edits):
+                  current=current[:start]+content+current[end:]
+              if digest(current)!=updated:
+                  raise SystemExit('Failed to validate '+filename)
+              path.write_text(current,encoding='utf-8')
+              print(filename,'verified')
+          patch('server/tactics.test.mjs',
+            'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+            'a712c51238a0a5cd44a3100ed4e44ef0d73a714b8be296737aec5d2801feca15',[
+              (0,0,"import {test} from 'node:test';\nimport assert from 'node:assert/strict';\nimport {newRoom,apply,publicView,tick,CENTER} from './game.mjs';\nimport {CATALOG,TACTICAL_CATALOG,expandedDeck,drawExpanded} from './cards.mjs';\nimport {terms,blocksQuestion,LEVELS,OFFER_TIMEOUT,CURSE_GRACE,CHALLENGE_RETRY} from './balance.mjs';\nconst T=1000000,flags={cardsV2:true,investigationV1:true,practiceCardsV1:true,locationsV2:true,tacticsV1:true};\nconst card=key=>({...([...CATALOG,...TACTICAL_CATALOG].find(c=>c.key===key)),id:key});\nfunction setup(difficulty='normal',practice=false,compatible=true){\n const s=newRoom('H',T,{capacity:2,...flags}),a=s.players[0],b=apply(s,null,'join',{name:'S',...flags,tacticsV1:compatible},T);\n assert.equal(publicView(s,a,T).tacticsReady,compatible);\n apply(s,a.token,'start',{...flags,difficulty,practice,hide:1,limit:10},T);\n apply(s,a.token,'sync',{loc:{...CENTER,acc:3,age:0}},T);\n apply(s,a.token,'zone',{},T);tick(s,T+60000);\n const now=T+60000;apply(s,b.token,'sync',{loc:{lat:CENTER.lat+.009,lon:CENTER.lon,acc:3,age:0}},now);\n return {s,a,b,now};\n}\nconst ask=(r,at=r.now,action='radar',args={radius:500})=>apply(r.s,r.b.token,action,args,at);\nconst choose=(r,at=r.now,other={})=>apply(r.s,r.a.token,'choose',{id:r.s.offer[0].id,...other},at);\ntest('36-card modern deck, classic 30-card deck and matching refill',()=>{\n assert.equal(CATALOG.length,30);assert.equal(TACTICAL_CATALOG.length,6);\n assert.equal(new Set([...CATALOG,...TACTICAL_CATALOG].map(c=>c.key)).size,36);\n for(const tactics of [false,true]){\n  const d=expandedDeck(tactics),keys=new Set(d.map(c=>c.key));assert.equal(keys.size,tactics?36:30);\n  assert.equal(new Set(d.map(c=>c.id)).size,d.length);\n  const s={settings:{tacticsV1:tactics},deck:[]};drawExpanded(s,2);\n  assert.equal(new Set(s.deck.map(c=>c.key)).size,tactics?36:30);\n }\n});\ntest('all levels advertise and enforce the same rewards and actual cooldown',()=>{\n const expected={easy:[1,1,2],normal:[2,1,3],hard:[3,1,5]};\n for(const [level,[draw,keep,minutes]] of Object.entries(expected)){\n  let r=setup(level);assert.equal(r.s.settings.difficulty,level);assert.equal(r.s.settings.tacticsV1,true);\n  const rules=publicView(r.s,r.b,r.now).balance;\n  assert.equal(rules.name,LEVELS[level].name);\n  assert.deepEqual(rules.questions.radar,{draw,keep,minutes});\n  ask(r);assert.equal(r.s.cooldown,r.now+minutes*60000);assert.equal(r.s.offer.length,draw);\n  assert.equal(r.s.offerKeep,keep);assert.equal(r.s.history[0].cooldownMinutes,minutes);\n  assert.equal(publicView(r.s,r.b,r.now).offer.length,0);\n  assert.equal(publicView(r.s,r.b,r.now).offerUntil,r.now+OFFER_TIMEOUT);\n  choose(r);assert.throws(()=>ask(r,r.now+1000),/niedostępne/);\n  const scan=terms(r.s.settings,'scan');assert.deepEqual(scan,{draw:level==='easy'?3:level==='hard'?5:4,keep:level==='easy'?1:2,minutes:level==='easy'?4:level==='hard'?7:5});\n }\n});\ntest('mixed versions retain classic balance, cards and untimed offers',()=>{\n const r=setup('hard',false,false);assert.equal(r.s.settings.tacticsV1,false);assert.equal(publicView(r.s,r.b,r.now).balance,null);\n ask(r);assert.equal(r.s.offer.length,2);assert.equal(r.s.cooldown,r.now+240000);assert.equal(r.s.offerUntil,0);\n tick(r.s,r.now+OFFER_TIMEOUT);assert.equal(r.s.offer.length,2);\n assert.throws(()=>apply(r.s,r.a.token,'skipOffer',{id:r.s.offerId},r.now),/Brak/);\n});\ntest('modern practice has cards and no normal cooldown for every difficulty',()=>{\n for(const level of Object.keys(LEVELS)){const r=setup(level,true);ask(r);assert.equal(r.s.cooldown,0);assert.equal(publicView(r.s,r.a,r.now).balance.questions.radar.minutes,0);choose(r);ask(r);assert.equal(r.s.cooldown,0);}\n});\ntest('host only; invalid difficulty rejected before a round begins',()=>{\n const s=newRoom('A',T,{capacity:2,...flags}),a=s.players[0],b=apply(s,null,'join',{name:'B',...flags},T);\n assert.throws(()=>apply(s,b.token,'start',{...flags,difficulty:'hard'},T));\n assert.throws(()=>apply(s,a.token,'start',{...flags,difficulty:'__proto__'},T),/trudności/);\n assert.equal(s.phase,'lobby');\n});\ntest('offer timeout auto-keeps eligible cards once and never discards existing hand',()=>{\n const r=setup('normal',true);r.s.hand=[card('tea'),card('cookie'),card('rest'),card('berry')];\n ask(r,r.now,'scan',{radius:100});const first=r.s.offer[0];assert.equal(r.s.offerKeep,2);\n assert.equal(publicView(r.s,r.b,r.now).offer.length,0);\n tick(r.s,r.now+OFFER_TIMEOUT-1);assert.equal(r.s.offer.length,4);\n tick(r.s,r.now+OFFER_TIMEOUT);assert.equal(r.s.offer.length,0);assert.equal(r.s.offerUntil,0);\n assert.equal(r.s.hand.length,5);assert.equal(r.s.hand.at(-1).id,first.id);assert.equal(r.s.hand[0].id,'tea');\n tick(r.s,r.now+OFFER_TIMEOUT+1);assert.equal(r.s.hand.length,5);\n assert.throws(()=>apply(r.s,r.a.token,'choose',{id:first.id,discard:'tea'},r.now+OFFER_TIMEOUT+1),/Brak/);\n});\ntest('partial selection keeps only remaining award; skip is authenticated and bound to offer ID',()=>{\n const r=setup('normal',true);ask(r,r.now,'scan',{radius:100});choose(r);\n assert.equal(r.s.hand.length,1);const next=r.s.offer[0];tick(r.s,r.now+OFFER_TIMEOUT);\n assert.equal(r.s.hand.length,2);assert.equal(r.s.hand[1].id,next.id);\n apply(r.s,r.b.token,'sync',{loc:{lat:CENTER.lat+.009,lon:CENTER.lon,acc:3,age:0}},r.now+OFFER_TIMEOUT);\n ask(r,r.now+OFFER_TIMEOUT);const id=r.s.offerId;\n assert.throws(()=>apply(r.s,r.b.token,'skipOffer',{id},r.now+OFFER_TIMEOUT),/Brak/);\n assert.throws(()=>apply(r.s,r.a.token,'skipOffer',{id:'old'},r.now+OFFER_TIMEOUT),/Brak/);\n apply(r.s,r.a.token,'skipOffer',{id},r.now+OFFER_TIMEOUT);assert.equal(r.s.offer.length,0);\n assert.equal(r.s.hand.length,2);\n});\ntest('timeout before round end counts automatically selected bonus exactly once',()=>{\n const r=setup('normal',true);r.s.deck=[card('tea'),card('radio5')];ask(r);\n tick(r.s,r.s.searchEnd);assert.equal(r.s.scores[0].bonus,3);assert.equal(r.s.phase,'between');assert.equal(r.s.offerUntil,0);\n});\ntest('new curses have distinct notices and enforce exact scopes, including wide radar',()=>{\n const tests={ruler3:[['measure',{}]],mirror3:[['compare',{}]],sign4:[['match',{}]],veil4:[['scan',{radius:100}]],atlas4:[['measure',{}],['compare',{}],['match',{}]],range4:[['radar',{radius:750}],['radar',{radius:1500}]]};\n for(const [key,locked] of Object.entries(tests)){\n  const r=setup('normal',true),c=card(key);r.s.hand=[c];apply(r.s,r.a.token,'play',{id:c.id},r.now);\n  const v=publicView(r.s,r.b,r.now);assert.equal(v.cardEffects[0].kind,c.effect);assert.equal(v.curseNotices[0].name,c.name);assert.equal(v.curseNotices[0].description,c.description);\n  for(const [action,args] of locked)assert.throws(()=>ask(r,r.now,action,args),/zablokowane/);\n  ask(r,r.now,'radar',{radius:500});assert.equal(r.s.history.length,1);\n }\n assert.equal(blocksQuestion('wideRadar','radar',{radius:500}),false);\n assert.equal(blocksQuestion('wideRadar','scan',{radius:100}),false);\n assert.equal(blocksQuestion('scan','radar',{radius:500}),false);\n assert.equal(blocksQuestion('radar','scan',{radius:100}),true);\n});\ntest('curse recovery window prevents chaining; separate animations retain correct card IDs',()=>{\n const r=setup('normal',true),a=card('veil4'),b=card('ruler3');r.s.hand=[a,b];\n apply(r.s,r.a.token,'play',{id:a.id},r.now);\n const first=r.s.curseNotices.at(-1),end=r.now+a.value*60000;\n assert.throws(()=>apply(r.s,r.a.token,'play',{id:b.id},end),/Odczekaj/);\n apply(r.s,r.a.token,'play',{id:b.id},end+CURSE_GRACE);\n const second=publicView(r.s,r.b,end+CURSE_GRACE).curseNotices.at(-1);\n assert.notEqual(second.id,first.id);assert.equal(second.serial,2);assert.equal(second.name,b.name);\n});\ntest('incorrect challenge persists team retry delay, correct answer after delay, and no secret leak',()=>{\n const r=setup('normal',true);r.s.hand=[card('quiz1'),card('veil4')];apply(r.s,r.a.token,'play',{id:'quiz1'},r.now);\n const q=r.s.cardChallenge;apply(r.s,r.b.token,'solveCard',{id:q.id,answer:q.options.find(n=>n!==q.answer)},r.now);\n const v=publicView(r.s,r.b,r.now).cardChallenge;assert.equal(v.retryAt,r.now+CHALLENGE_RETRY);assert.equal(v.answer,undefined);\n assert.throws(()=>apply(r.s,r.b.token,'solveCard',{id:q.id,answer:q.answer},r.now+CHALLENGE_RETRY-1),/Poczekaj/);\n apply(r.s,r.b.token,'solveCard',{id:q.id,answer:q.answer},r.now+CHALLENGE_RETRY);\n assert.equal(r.s.cardChallenge,null);assert.equal(r.s.curseReadyAt,r.now+CHALLENGE_RETRY+CURSE_GRACE);\n assert.throws(()=>apply(r.s,r.a.token,'play',{id:'veil4'},r.now+CHALLENGE_RETRY),/Odczekaj/);\n});\ntest('worker negotiates tactics through create and join and applies timer across requests',async()=>{\n const {default:worker,GameRoom}=await import('./worker.mjs');\n const rooms=new Map();\n const env={ROOMS:{idFromName:c=>c,get(c){\n  if(!rooms.has(c)){\n   const memory=new Map(),storage={get:async k=>structuredClone(memory.get(k)),put:async(k,v)=>memory.set(k,structuredClone(v)),setAlarm:async()=>{}};\n   rooms.set(c,{storage,room:new GameRoom({blockConcurrencyWhile:f=>f(),storage},env)});\n  }\n  return {fetch:(u,init)=>rooms.get(c).room.fetch(new Request(u,init))};\n }}};\n async function post(path,payload){\n  const res=await worker.fetch(new Request('https://test.invalid'+path,{method:'POST',body:JSON.stringify(payload)}),env);\n  const data=await res.json();assert.equal(res.status,200,data.error);return data;\n }\n let now=T;const original=Date.now;Date.now=()=>now;\n try{\n  const a=await post('/create',{name:'H',capacity:2,...flags});\n  const b=await post('/room',{code:a.code,action:'join',name:'S',...flags});\n  assert.equal(b.state.tacticsReady,true);\n  const act=(p,action,data={})=>post('/room',{code:a.code,token:p.token,action,...data});\n  const start=await act(a,'start',{...flags,practice:true,difficulty:'hard'});\n  assert.equal(start.state.balance.difficulty,'hard');\n  await act(a,'sync',{loc:{...CENTER,acc:3,age:0}});await act(a,'zone');\n  await act(b,'sync',{loc:{lat:CENTER.lat+.009,lon:CENTER.lon,acc:3,age:0}});\n  const q=await act(b,'radar',{radius:500});assert.equal(q.state.offerUntil,T+OFFER_TIMEOUT);\n  assert.equal(q.state.offer.length,0);\n  now+=OFFER_TIMEOUT;\n  const after=await act(a,'sync');assert.equal(after.state.hand.length,1);assert.equal(after.state.offer.length,0);\n  const again=await act(a,'sync');assert.equal(again.state.hand.length,1);\n }finally{Date.now=original;}\n});\n"),
+          ])
+          patch('server/worker.mjs',
+            '41a4d299df9c7e17e6f865f80f9dd9816d2056cf644081f4b1cea3ee1b2e4113',
+            'd4d16af80702b5556de8d424d505fa9c19bc0cc80b7131ae7c0ae0820086957d',[
+              (576,1144,"export default {async fetch(req,env){const url=new URL(req.url);if(req.method==='GET'&&url.pathname==='/')return json({service:'BunSeek',version:'0.5.2'});if(req.method!=='POST')return json({error:'POST required'},405);if(Number(req.headers.get('content-length')||0)>10000)return json({error:'Too large'},413);let b;try{const raw=await req.text();if(raw.length>10000)return json({error:'Too large'},413);b=JSON.parse(raw);}catch{return json({error:'Nieprawidłowy JSON'},400);}if(!b||typeof b!=='object'||Array.isArray(b))return json({error:'Nieprawidłowe dane'},400);\n"),
+              (2442,2442,'===true,tacticsV1:b.tacticsV1'),
+          ])
+
+          BUNSEEK_PY
+      - name: Verify game, profiles, cards, investigation, and UI syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test server/*.test.mjs
+          node --check server/worker.mjs
+          node --check server/profile.mjs
+          node --check server/cards.mjs
+          node --check server/balance.mjs
+          node --check server/investigation.mjs
+          python3 - <<'PY'
+          from pathlib import Path
+          import re,xml.etree.ElementTree as ET
+          s=Path('android/app/src/main/assets/index.html').read_text()
+          Path('/tmp/bunseek-ui.js').write_text(re.search(r'<script>(.*?)</script>',s,re.S)[1])
+          ET.parse('android/app/src/main/AndroidManifest.xml')
+          PY
+          node --check /tmp/bunseek-ui.js
+          git diff --check
+          git add android/app/build.gradle android/app/src/main/assets/index.html server/balance.mjs server/cards.mjs server/game.mjs server/tactics-ui.test.mjs server/tactics.test.mjs server/worker.mjs
+          git diff --cached --check
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Test Android GPS, reconnect timing and session recovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/gps-test"
+          cat > "$RUNNER_TEMP/GpsTest.java" <<'JAVA'
+          package pl.cityhunt;
+          class GpsTest{
+           public static void main(String[] args){
+            assert GpsPolicy.accept(-1,0,10000,5,10000);
+            assert !GpsPolicy.accept(10000,5,20000,100,20000);
+            assert GpsPolicy.accept(10000,5,31000,100,31000);
+            assert !GpsPolicy.accept(10000,8,9000,3,11111);
+            assert !GpsPolicy.accept(10000,8,20000,5,40001);
+            assert GpsPolicy.accept(11000,55,12000,8,12340);
+            assert !GpsPolicy.accept(-1,0,2000,0,2100);
+            assert !GpsPolicy.accept(-1,0,1000,Float.NaN,2000);
+            assert !GpsPolicy.inRound("lobby")&&!GpsPolicy.inRound("finished")&&GpsPolicy.inRound("hide")&&GpsPolicy.inRound("search");
+            SyncGate gate=new SyncGate();assert gate.acquire(0,false)&&!gate.acquire(1000,true);
+            gate.finish(1000,true);assert !gate.acquire(2000,false);assert gate.acquire(5000,false);
+            gate.finish(5010,false);assert !gate.acquire(6000,false);assert gate.acquire(9010,false);
+            System.out.println("GPS selection and sync throttling OK");
+           }
+          }
+          JAVA
+          cat > "$RUNNER_TEMP/RecoveryTest.java" <<'JAVA'
+          package pl.cityhunt;
+          class RecoveryTest {
+           public static void main(String[] args){
+            SyncGate gate=new SyncGate();
+            assert gate.acquire(1000,false);
+            gate.finish(1000,false);
+            assert !gate.acquire(1001,false);
+            gate.reconnect();
+            assert gate.acquire(1001,false);
+            gate.reconnect(); // cellular/Wi-Fi changed during the old request
+            assert !gate.acquire(1002,true);
+            gate.finish(1003,false);
+            assert gate.acquire(1003,false);
+            gate.finish(1004,true);
+            assert !gate.acquire(1005,false);
+            assert gate.acquire(5004,false);
+            assert RecoveryPolicy.usableSession("secret","ABC01234");
+            assert !RecoveryPolicy.usableSession("","ABC01234");
+            assert !RecoveryPolicy.usableSession("secret","BAD");
+            assert RecoveryPolicy.canAct(0,false,false,"");
+            assert RecoveryPolicy.canAct(20000,false,false,"");
+            assert !RecoveryPolicy.canAct(20001,false,false,"");
+            assert !RecoveryPolicy.canAct(-1,false,false,"");
+            assert !RecoveryPolicy.canAct(0,true,false,"");
+            assert !RecoveryPolicy.canAct(0,false,true,"");
+            assert !RecoveryPolicy.canAct(0,false,false,"network error");
+            assert RecoveryPolicy.restoreGps("a","a",0,false,false,"","search",false);
+            assert RecoveryPolicy.restoreGps("a","a",0,false,false,"","lobby",false);
+            assert !RecoveryPolicy.restoreGps("a","",0,false,false,"","search",false);
+            assert !RecoveryPolicy.restoreGps("b","a",0,false,false,"","search",false);
+            assert !RecoveryPolicy.restoreGps("a","a",-1,false,false,"","search",false);
+            assert !RecoveryPolicy.restoreGps("a","a",0,false,true,"","search",false);
+            assert !RecoveryPolicy.restoreGps("a","a",0,false,false,"","finished",false);
+            assert !RecoveryPolicy.restoreGps("a","a",0,false,false,"","search",true);
+            assert RecoveryPolicy.invalid(401,"SESSION_INVALID","");
+            assert RecoveryPolicy.invalid(404,"ROOM_GONE","");
+            assert RecoveryPolicy.invalid(400,"","Nieprawidłowa sesja.");
+            assert RecoveryPolicy.invalid(404,"","Pokój nie istnieje");
+            assert !RecoveryPolicy.invalid(503,"","Nieprawidłowa sesja.");
+            assert !RecoveryPolicy.invalid(404,"","Proxy page not found");
+            System.out.println("Reconnect backoff, session classification and GPS consent OK");
+           }
+          }
+          JAVA
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/gps-test" android/app/src/main/java/pl/cityhunt/{GpsPolicy,SyncGate,RecoveryPolicy}.java "$RUNNER_TEMP/GpsTest.java" "$RUNNER_TEMP/RecoveryTest.java"
+          java -ea -cp "$RUNNER_TEMP/gps-test" pl.cityhunt.GpsTest
+          java -ea -cp "$RUNNER_TEMP/gps-test" pl.cityhunt.RecoveryTest
+      - name: Compile Android before deploying
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          gradle -p android --no-daemon :app:assembleDebug
+          git diff --cached --check
+      - name: Deploy compatible Cloudflare Worker
+        working-directory: server
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA" || { echo "main changed. Run again from main."; exit 1; }
+          npm install --no-package-lock
+          npx wrangler deploy
+      - name: Verify live profile endpoint with propagation retries
+        timeout-minutes: 8
+        env:
+          SERVER: ${{ vars.CITYHUNT_SERVER }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {setTimeout as delay} from 'node:timers/promises';
+          const base=process.env.SERVER;
+          assert.match(base,/^https:\/\/[A-Za-z0-9.-]+$/);
+          const headers={'Cache-Control':'no-cache, no-store, max-age=0','Pragma':'no-cache'};
+          async function check(attempt){
+            const suffix='?verify='+Date.now()+'-'+attempt;
+            const service=await fetch(base+'/'+suffix,{headers,cache:'no-store',signal:AbortSignal.timeout(8000)});
+            assert.equal(service.status,200,'Worker HTTP status');
+            const info=await service.json();
+            assert.equal(info.version,'0.5.2','Worker version not propagated yet');
+            const denied=await fetch(base+'/profile'+suffix,{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({op:'get',key:'invalid'}),signal:AbortSignal.timeout(8000)});
+            assert.equal(denied.status,400,'Invalid credential must be rejected');
+            assert.match((await denied.json()).error,/odzyskiwania/);
+          }
+          let last;
+          for(let attempt=1;attempt<=24;attempt++){
+            try{
+              await check(attempt);
+              last=null;
+              console.log('Live Worker and profile endpoint verified on attempt '+attempt+'.');
+              break;
+            }catch(e){
+              last=e;
+              console.log('Attempt '+attempt+'/24: '+e.message);
+              if(attempt<24)await delay(10000);
+            }
+          }
+          if(last)throw new Error('Worker verification failed after propagation retries: '+last.message);
+          JS
+      - name: Verify live lobby synchronization
+        timeout-minutes: 2
+        env:
+          SERVER: ${{ vars.CITYHUNT_SERVER }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const base=process.env.SERVER;
+          const post=async(path,b)=>{
+            const r=await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b),signal:AbortSignal.timeout(10000)});
+            assert.equal(r.status,200);const data=await r.json();assert.ok(!data.error,data.error);return data;
+          };
+          let host,guest,solo;
+          try{
+            const supports={cardsV2:true,investigationV1:true,practiceCardsV1:true,locationsV2:true,tacticsV1:true};
+            host=await post('/create',{name:'BunSeek test',capacity:2,...supports});
+            guest=await post('/room',{action:'join',code:host.code,name:'yUtO',...supports});
+            assert.equal(guest.state.players[1].name,'yUtO');
+            assert.equal(guest.state.tacticsReady,true);
+            assert.equal(guest.state.lobbyClips.length,1);
+            const view=await post('/room',{action:'sync',code:host.code,token:host.token});
+            assert.deepEqual(view.state.lobbyClips,guest.state.lobbyClips);
+            assert.equal(view.state.hostId,host.state.me);
+            assert.equal(view.state.players.find(p=>p.id===guest.state.me).presence,'online');
+            const recovered=await post('/room',{action:'sync',code:host.code,token:guest.token});
+            assert.equal(recovered.state.me,guest.state.me);
+            assert.equal(recovered.state.players.length,2);
+            solo=await post('/create',{name:'Yuto',capacity:2});
+            assert.equal(solo.state.lobbyClips.length,1);
+            console.log('Live lobby event verified for host creation, joining player, and existing players.');
+          }finally{
+            for(const p of [guest,host,solo])if(p)try{await post('/room',{action:'leave',code:p.code,token:p.token});}catch{}
+          }
+          JS
+      - name: Commit and launch signed APK release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if ! git diff --cached --quiet; then
+            git commit -m 'BunSeek 0.5.2'
+            git push origin HEAD:main
+          fi
+          gh workflow run release.yml --ref main
