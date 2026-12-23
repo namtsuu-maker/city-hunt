@@ -49,7 +49,7 @@ final class Core {
  static JSONObject obj(){return new JSONObject();}
  static JSONObject gps(){Location l=location;if(l==null)return null;try{JSONObject a=new JSONObject();a.put("lat",l.getLatitude());a.put("lon",l.getLongitude());a.put("acc",l.getAccuracy());a.put("age",Math.max(0,(SystemClock.elapsedRealtimeNanos()-l.getElapsedRealtimeNanos())/1000000));a.put("mock",Build.VERSION.SDK_INT>=31?l.isMock():l.isFromMockProvider());return a;}catch(Exception e){return null;}}
  static void invalidate(String msg){
-  sessionInvalid=true;connectionError=msg;ConnectionNotice.clear(appContext);FieldNotice.clear(appContext);EndgameNotice.clear(appContext);stopTracking();
+  sessionInvalid=true;connectionError=msg;PhotoClient.clear();PhotoNotice.clear(appContext);ConnectionNotice.clear(appContext);FieldNotice.clear(appContext);EndgameNotice.clear(appContext);stopTracking();
  }
  static boolean request(String action,JSONObject b){
   boolean sync="sync".equals(action),create="create".equals(action),entry=isEntry(action);
@@ -65,8 +65,8 @@ final class Core {
    b.put("action",action);
    if(!entry){b.put("code",get("code"));b.put("token",get("token"));}
    if(sync&&tracking&&wantsTracking()&&GpsPolicy.inRound(state.optString("phase"))){JSONObject l=gps();if(l!=null&&!l.optBoolean("mock")&&l.optLong("age",Long.MAX_VALUE)<=20000)b.put("loc",l);}
-   HttpURLConnection con=(HttpURLConnection)new URL(base+(create?"/create":"/room")).openConnection();
-   con.setInstanceFollowRedirects(false);con.setConnectTimeout(6000);con.setReadTimeout(6000);con.setRequestMethod("POST");con.setDoOutput(true);con.setRequestProperty("Content-Type","application/json");
+   HttpURLConnection con=(HttpURLConnection)new URL(base+(create?"/create":"photoAnswer".equals(action)?"/room/photo":"/room")).openConnection();
+   con.setInstanceFollowRedirects(false);con.setConnectTimeout(6000);con.setReadTimeout("photoAnswer".equals(action)?15000:6000);con.setRequestMethod("POST");con.setDoOutput(true);con.setRequestProperty("Content-Type","application/json");
    try{
     try(OutputStream out=con.getOutputStream()){out.write(b.toString().getBytes(StandardCharsets.UTF_8));}
     int status=con.getResponseCode();
@@ -89,9 +89,9 @@ final class Core {
      if(!prefs.edit().putString("token",token).putString("code",code).remove("tracking_token").commit())throw new IOException("Nie udało się trwale zapisać sesji.");
      syncGate.reconnect();
     }
-    state=next;lastContact=SystemClock.elapsedRealtime();connectionError="";sessionInvalid=false;ConnectionNotice.clear(appContext);
+    state=next;lastContact=SystemClock.elapsedRealtime();connectionError="";sessionInvalid=false;PhotoClient.reconcile();ConnectionNotice.clear(appContext);
     if(action.equals("leave")){clear();return true;}
-    EndgameNotice.update(appContext,prefs,get("code"),state);FieldNotice.update(appContext,get("code"),state);
+    EndgameNotice.update(appContext,prefs,get("code"),state);FieldNotice.update(appContext,get("code"),state);PhotoNotice.update(appContext,state);
     if("finished".equals(state.optString("phase"))){stopTracking();if(ProfileClient.official(base))ProfileClient.refresh(false);}
     if(!sync||error.startsWith("Połączenie:"))error="";
     return true;
@@ -107,12 +107,12 @@ final class Core {
   }
  }
  static void clear(){
-  stopTracking();ConnectionNotice.clear(appContext);FieldNotice.clear(appContext);EndgameNotice.clear(appContext);
+  stopTracking();PhotoClient.clear();PhotoNotice.clear(appContext);ConnectionNotice.clear(appContext);FieldNotice.clear(appContext);EndgameNotice.clear(appContext);
   prefs.edit().remove("token").remove("code").remove("tracking_token").commit();
   state=new JSONObject();location=null;error="";lastContact=0;connectionError="";sessionInvalid=false;syncGate.reset();
  }
  static boolean notificationsEnabled(){try{return appContext.getSystemService(android.app.NotificationManager.class).areNotificationsEnabled();}catch(RuntimeException ignored){return false;}}
  static String snapshot(){try{
-  JSONObject o=new JSONObject();o.put("state",state);o.put("url",get("url"));o.put("code",get("code"));o.put("tracking",tracking);o.put("gps",tracking?gps():null);o.put("error",error);o.put("syncAge",syncAge());o.put("connectionError",connectionError);o.put("sessionInvalid",sessionInvalid);o.put("retryMs",syncGate.waitMs(SystemClock.elapsedRealtime()));o.put("actionBusy",actionBusy.get());o.put("gpsIssue",gpsIssue);o.put("network",NetworkWatch.status());o.put("notifications",notificationsEnabled());o.put("trackingWanted",wantsTracking());o.put("profile",ProfileClient.snapshot());return o.toString();
+  JSONObject o=new JSONObject();o.put("state",state);o.put("url",get("url"));o.put("code",get("code"));o.put("tracking",tracking);o.put("gps",tracking?gps():null);o.put("error",error);o.put("syncAge",syncAge());o.put("connectionError",connectionError);o.put("sessionInvalid",sessionInvalid);o.put("retryMs",syncGate.waitMs(SystemClock.elapsedRealtime()));o.put("actionBusy",actionBusy.get());o.put("gpsIssue",gpsIssue);o.put("network",NetworkWatch.status());o.put("notifications",notificationsEnabled());o.put("trackingWanted",wantsTracking());o.put("profile",ProfileClient.snapshot());o.put("photo",PhotoClient.snapshot());return o.toString();
  }catch(Exception e){return "{}";}}
 }

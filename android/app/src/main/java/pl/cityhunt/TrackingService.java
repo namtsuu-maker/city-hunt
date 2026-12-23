@@ -16,7 +16,7 @@ public class TrackingService extends Service implements LocationListener {
    if(GpsPolicy.inRound(Core.state.optString("phase")))Core.scheduleSync(false);
   }
  }
- @Override public void onDestroy(){running=false;Core.tracking=false;Core.location=null;ConnectionNotice.clear(this);FieldNotice.clear(this);
+ @Override public void onDestroy(){running=false;Core.tracking=false;Core.location=null;ConnectionNotice.clear(this);PhotoNotice.clear(this);FieldNotice.clear(this);
   // No coordinates after stop. Let the server expire the last fix immediately if online.
   if(!Core.sessionInvalid&&GpsPolicy.inRound(Core.state.optString("phase")))Core.scheduleSync(true);
   Core.gpsIssue="";h.removeCallbacksAndMessages(null);if(lm!=null)try{lm.removeUpdates(this);}catch(Exception ignored){}stopForeground(true);super.onDestroy();}
