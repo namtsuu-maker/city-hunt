@@ -1,0 +1,543 @@
+name: BunSeek 0.5.5
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: cityhunt-release
+  cancel-in-progress: false
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Detect update base
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(sed -nE "s/.*versionName '([^']+)'.*/\1/p" android/app/build.gradle)"
+          case "$version" in
+            0.5.3) echo yes > "$RUNNER_TEMP/bunseek-prior-055";;
+            0.5.4|0.5.5) echo no > "$RUNNER_TEMP/bunseek-prior-055";;
+            *) echo "Unsupported BunSeek base: $version (expected 0.5.3, 0.5.4 or 0.5.5)"; exit 1;;
+          esac
+      - name: Apply BunSeek 0.5.4 - part 1 (if upgrading from 0.5.3)
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$(cat "$RUNNER_TEMP/bunseek-prior-055")" != yes ]; then echo "Skipping previous upgrade"; exit 0; fi
+          set -euo pipefail
+          python3 - <<'BUNSEEK_PY'
+          from pathlib import Path
+          import hashlib
+          def digest(text):
+              return hashlib.sha256(text.encode('utf-8')).hexdigest()
+          def patch(filename,base,updated,edits):
+              path=Path(filename)
+              current=path.read_text(encoding='utf-8') if path.exists() else ''
+              if digest(current)==updated:
+                  print(filename,'already at 0.5.4')
+                  return
+              if digest(current)!=base:
+                  raise SystemExit('Unexpected base for '+filename+' (expected 0.5.3). No changes pushed.')
+              for start,end,content in reversed(edits):
+                  current=current[:start]+content+current[end:]
+              if digest(current)!=updated:
+                  raise SystemExit('Failed to validate '+filename)
+              path.parent.mkdir(parents=True,exist_ok=True)
+              path.write_text(current,encoding='utf-8')
+              print(filename,'verified')
+          patch('android/app/build.gradle',
+            'a02703cb9744f94a6120d534bd19d4e428d5b751ee679fae4a718c22e5663cc0',
+            '2661933bc2358e7da36fd6ff494c48d3e48557582020478229621fb1f0cb95ce',[
+              (108,200,"  applicationId 'pl.cityhunt'; minSdk 26; targetSdk 35; versionCode 33; versionName '0.5.4'\n"),
+          ])
+          patch('android/app/src/main/assets/index.html',
+            'e5035816da4270972acb69313544850a9dc2bb72dc06f884f359e6b639d34d8e',
+            'd18b550cf4420a07a0b92d1c931760be10044191c44d9b593082ec612910d17b',[
+              (43002,43002,' .qol-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border:1px solid var(--line);border-radius:16px;margin:9px 0;background:var(--soft);color:var(--ink)}.qol-bar>div{min-width:0}.qol-bar strong{display:block;font-size:14px}.qol-bar small{display:block;overflow-wrap:anywhere;line-height:1.35;color:var(--ink);font-size:12px;margin-top:3px}.qol-bar button{flex-shrink:0;max-width:45%;white-space:normal}.qol-bar[data-paused=true],#batteryBar,#hideFinalBar{border-color:#d79832;background:color-mix(in srgb,#eab75d 22%,var(--surface))}#batteryBar[data-critical=true]{border-color:#d64a53;background:color-mix(in srgb,#d64a53 18%,var(--surface))}.timer[data-final=true]{color:#be7220;font-variant-numeric:tabular-nums}.timer[data-paused=true]{opacity:.66}.qol-gps{display:block;font-size:12px;line-height:1.35;margin-top:4px;color:var(--muted)}.qol-gps[data-quality=ok]{color:var(--ink)}.qol-gps[data-quality=stale],.qol-gps[data-quality=weak]{color:#b26925}.qol-battery{display:block;font-size:12px;margin-top:3px;color:var(--muted)}.qol-battery[data-low=true]{color:#cb4e52;font-weight:650}[inert]{opacity:.72}\n'),
+              (44409,44409,'<div id="pauseBar" class="qol-bar hidden"><div><strong id="pauseTitle" role="status"></strong><small id="pauseDetail"></small></div><button id="pauseButton" onclick="togglePause()">Pauza awaryjna</button></div>\n<div id="batteryBar" class="qol-bar hidden" role="status"><div><strong>Niski poziom baterii</strong><small id="batteryNames"></small></div></div>\n<div id="hideFinalBar" class="qol-bar hidden" role="status"><div><strong>Ostatnia minuta ukrywania</strong><small id="hideFinalTime"></small></div></div>\n'),
+              (47842,47842,'qolLobbyStatus" class="settingsnote hidden"></div><div id="'),
+              (53291,53291,'qolV1:true,'),
+              (66958,67556,"const $=id=>document.getElementById(id),val=id=>$(id).value,show=(id,v)=>$(id).classList.toggle('hidden',!v),txt=(id,v)=>{$(id).textContent=v},send=(a,b={})=>{if(S.pause&&!['pauseRound','unpauseRound','abort','resume','sync'].includes(a))return;Native.send(a,JSON.stringify(b));};let S={},snap={},stamp=0,center={lat:53.45198,lon:17.53169},zoom=15,renderKey='',mapKey='',tiles=new Map(),discard='';\nfunction enter(create){send(create?'create':'join',{url:val('url'),name:val('name'),code:val('codeInput').replace(/[\\s-]/g,'').toUpperCase(),capacity:+val('capacity'),mode:val('mode'),cardsV2:true,investigationV1:true,practiceCardsV1:true,locationsV2:true,tacticsV1:true,photoV1:true,qolV1:true});}\n"),
+              (67856,67938," send('resume',{url:saved?snap.url:val('url'),code,tacticsV1:true,photoV1:true,qolV1:true});\n"),
+              (129311,129311,"  if(S.settings?.qolV1&&['hide','search'].includes(S.phase)){const gps=make('small','','qol-gps'),battery=make('small','','qol-battery');gps.dataset.qolGps=p.id;battery.dataset.qolBattery=p.id;detail.append(gps,battery);}\n"),
+              (133235,133236,'4'),
+              (138457,138615," const q=enabled?S.photoRequest:null,photos=enabled?(S.photos||[]):[],native=snap.photo||{},h=S.role==='hider',link=validLink(),ready=link&&!snap.actionBusy&&!S.pause;\n"),
+              (142156,142156," show('qolLobbyStatus',S.phase==='lobby');if(S.phase==='lobby')txt('qolLobbyStatus',S.qolReady?'Pauza awaryjna i alerty gotowe.':'Pauza i nowe alerty wymagają 0.5.4 u wszystkich graczy.');\n"),
+              (148804,148804,"S.pause?'Gra wstrzymana przez gospodarza.':"),
+              (149874,149893,''),
+              (149895,149932,"S.pause||(a==='thermoCancel'?"),
+              (149934,149934,'snap.actionBusy||S.thermo?.by!==S.me:!!'),
+              (149941,149941,')'),
+              (151070,151070,"}\nfunction gpsAgeInfo(p){\n if(!validLink())return {text:'GPS · brak połączenia',quality:'unknown'};\n const age=Number.isFinite(p?.gpsAgeMs)?Math.max(0,p.gpsAgeMs+Math.max(0,snap.syncAge)):null;\n if(age===null)return {text:'GPS · brak pozycji',quality:'missing'};\n const sec=Math.floor(age/1000),timeLabel=sec===0?'teraz':sec<60?sec+' s temu':Math.floor(sec/60)+' min '+sec%60+' s temu';\n const quality=age>20000?'stale':p.gpsStatus==='weak'?'weak':p.gpsStatus==='ok'?'ok':'missing';\n return {text:'GPS · '+timeLabel+(quality==='stale'?' · nieaktualny':quality==='weak'?' · mała dokładność':quality==='missing'?' · brak aktualnej pozycji':''),quality};\n"),
+              (152727,152853," if(!S.pause&&hiding&&S.endgame&&S.motion==='moved')issues.unshift('GPS wykrył ruch podczas Endgame. Pozostań w bezpiecznym miejscu.');\n"),
+              (154030,154164,"    S.settings?.qolV1?gpsAgeInfo(p).text:!validLink()?'Brak połączenia':p.gpsStatus==='weak'?'Za słaby GPS':p.gpsStatus==='stale'||p.loc?'Pozycja nieaktualna':'Brak GPS';\n"),
+              (157451,157516," const active=!S.pause&&S.role==='hider'&&S.phase==='search'&&!!snap.code;\n"),
+              (158557,158557,"function togglePause(){\n if(!S.host||!S.settings?.qolV1||!validLink()||snap.actionBusy)return;\n if(S.pause)send('unpauseRound',{id:S.pause.id});\n else if(confirm('Wstrzymać grę dla wszystkich?'))send('pauseRound');\n}\nfunction qolDraw(now){\n const enabled=!!snap.code&&S.settings?.qolV1===true&&['hide','search'].includes(S.phase),pause=enabled?S.pause:null,link=validLink();\n const timeLeft=enabled&&S.phase==='hide'?Math.max(0,S.hideUntil-(pause?.at??now)):0;\n show('pauseBar',enabled&&(S.host||!!pause));show('pauseButton',enabled&&S.host);$('pauseBar').dataset.paused=String(!!pause);\n txt('pauseTitle',pause?'Gra wstrzymana':'Sterowanie rundą');txt('pauseDetail',pause?'Czas i akcje zatrzymane. GPS nadal działa.':'Wstrzymaj rozgrywkę w razie problemu.');\n txt('pauseButton',pause?'Wznów grę':'Pauza awaryjna');$('pauseButton').disabled=!enabled||!S.host||!link||!!snap.actionBusy;\n for(const id of ['hidePanel','seekPanel','cardsPanel','confirmFound'])$(id).inert=!!pause;\n $('timer').dataset.paused=String(!!pause);$('timer').dataset.final=String(enabled&&S.phase==='hide'&&!pause&&timeLeft>0&&timeLeft<=60000);\n show('hideFinalBar',enabled&&S.phase==='hide'&&!pause&&timeLeft>0&&timeLeft<=60000);txt('hideFinalTime',Math.ceil(timeLeft/1000)+' s do końca ukrywania');\n const players=enabled?(S.players||[]):[],low=link?players.filter(p=>Number.isInteger(p.battery)&&p.battery<=20&&p.battery>=0):[];\n show('batteryBar',low.length>0);$('batteryBar').dataset.critical=String(low.some(p=>p.battery<=10));\n txt('batteryNames',low.map(p=>(p.id===S.me?'Ty':p.name)+' — '+p.battery+'%').join(' · '));\n for(const el of $('players').querySelectorAll('[data-qol-gps]')){\n  const p=players.find(p=>p.id===el.dataset.qolGps);const g=p?gpsAgeInfo(p):{text:'',quality:'unknown'};\n  el.textContent=g.text;el.dataset.quality=g.quality;\n }\n for(const el of $('players').querySelectorAll('[data-qol-battery]')){\n  const p=players.find(p=>p.id===el.dataset.qolBattery),known=link&&Number.isInteger(p?.battery)&&p.battery>=0&&p.battery<=100;\n  el.textContent=known?'Bateria · '+p.battery+'%':'Bateria · brak danych';el.dataset.low=String(known&&p.battery<=20);\n }\n if(pause)txt('status','Runda wstrzymana · oczekiwanie na wznowienie przez gospodarza.');\n}\n"),
+              (158899,158899,'qolDraw(Date.now());'),
+              (159215,159215,'realNow=S.now?S.now+now-stamp:now,'),
+              (159227,159230,'pause'),
+              (159231,159248,'.at??realN'),
+              (159712,159718,'real'),
+              (162789,162789,',!!S.settings?.qolV1,!!S.pause'),
+              (163592,163592,'qolDraw(realNow);'),
+          ])
+          patch('android/app/src/main/java/pl/cityhunt/Core.java',
+            '4d42eaafaaaee278b97a242d58d215e487f68cef072fc64eecb44592e58e8792',
+            '746ad6222b2a6a29d3117ffc4e4ca79c1b98993bfc69683b08738b584c837b8c',[
+              (4033,4238,'  sessionInvalid=true;connectionError=msg;PhotoClient.clear();PhotoNotice.clear(appContext);QolNotice.clear(appContext);ConnectionNotice.clear(appContext);FieldNotice.clear(appContext);EndgameNotice.clear(appContext);stopTracking();\n'),
+              (5046,5046,'   if(sync&&GpsPolicy.inRound(state.optString("phase"))){int battery=QolNotice.battery(appContext);if(battery>=0)b.put("battery",battery);}\n'),
+              (7172,7320,'    EndgameNotice.update(appContext,prefs,get("code"),state);FieldNotice.update(appContext,get("code"),state);PhotoNotice.update(appContext,state);QolNotice.update(appContext,get("code"),state);\n'),
+              (7928,8093,'  stopTracking();PhotoClient.clear();PhotoNotice.clear(appContext);QolNotice.clear(appContext);ConnectionNotice.clear(appContext);FieldNotice.clear(appContext);EndgameNotice.clear(appContext);\n'),
+          ])
+          patch('android/app/src/main/java/pl/cityhunt/EndgameNotice.java',
+            'b046f6b4c3c8d903c8e98cd0cd02cd4444ec7b449c7096b9c8d2be34fc088f09',
+            'eb7399003f83378304470c49ff78d826fe9197865ee1550c54f757af76ecd832',[
+              (783,892,'   if(state.optJSONObject("pause")!=null||!"hider".equals(state.optString("role"))||!"search".equals(state.optString("phase"))||code.isEmpty()){\n'),
+          ])
+          patch('android/app/src/main/java/pl/cityhunt/PhotoClient.java',
+            'dd07bfac284d35ab5fb83717c5fd7b1a0ababf7d7b1f46b56798f8dc1df58ce9',
+            '103b6096008145140e7ffa8f3b24e9fd3cfe1d1c16bfc792366d9ab7512b3fd4',[
+              (1292,1533,'  return idOK(id)&&Core.savedSession()&&!Core.sessionInvalid&&"search".equals(s.optString("phase"))&&"hider".equals(s.optString("role"))&&q!=null&&id.equals(q.optString("id"))&&q.optLong("until")>(s.optJSONObject("pause")!=null?s.optJSONObject("pause").optLong("at"):s.optLong("now")+Math.max(0,Core.syncAge()));\n'),
+              (1986,2047,'  if(Core.state.optJSONObject("pause")!=null||captureBusy||!pending(id)||!Core.canAct())return false;\n'),
+              (6844,6964,'  if(Core.state.optJSONObject("pause")!=null||!idOK(id)||d==null||!id.equals(d.id)||!tokenOK(d.token)||!pending(id)||!"ready".equals(d.status)||!Core.canAct()){\n'),
+              (7136,7182,'   if(Core.state.optJSONObject("pause")!=null||!tokenOK(d.token)||!pending(id))return;\n'),
+          ])
+          patch('android/app/src/main/java/pl/cityhunt/PhotoNotice.java',
+            '5e642e71036b5bae2a1ecbbc3a312c37a35df5856751ee4e961696f60d9ab3d7',
+            'c41b1e45ef072348b109c2692db80d7fe496445bcd32316bdfe96f8bbfa40655',[
+              (570,715,'  if(s.optJSONObject("pause")!=null||!Core.tracking||!"search".equals(s.optString("phase"))||!"hider".equals(s.optString("role"))||q==null){if(!last.isEmpty())clear(c);return;}\n'),
+          ])
+
+          BUNSEEK_PY
+      - name: Apply BunSeek 0.5.4 - part 2 (if upgrading from 0.5.3)
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$(cat "$RUNNER_TEMP/bunseek-prior-055")" != yes ]; then echo "Skipping previous upgrade"; exit 0; fi
+          set -euo pipefail
+          python3 - <<'BUNSEEK_PY'
+          from pathlib import Path
+          import hashlib
+          def digest(text):
+              return hashlib.sha256(text.encode('utf-8')).hexdigest()
+          def patch(filename,base,updated,edits):
+              path=Path(filename)
+              current=path.read_text(encoding='utf-8') if path.exists() else ''
+              if digest(current)==updated:
+                  print(filename,'already at 0.5.4')
+                  return
+              if digest(current)!=base:
+                  raise SystemExit('Unexpected base for '+filename+' (expected 0.5.3). No changes pushed.')
+              for start,end,content in reversed(edits):
+                  current=current[:start]+content+current[end:]
+              if digest(current)!=updated:
+                  raise SystemExit('Failed to validate '+filename)
+              path.parent.mkdir(parents=True,exist_ok=True)
+              path.write_text(current,encoding='utf-8')
+              print(filename,'verified')
+          patch('android/app/src/main/java/pl/cityhunt/QolNotice.java',
+            'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+            '28b50c9b981d7385610e608671786fc97df03f7ca2ffe38a810cc0a0924145a6',[
+              (0,0,'package pl.cityhunt;\n\nimport android.app.*;\nimport android.content.*;\nimport android.content.pm.PackageManager;\nimport android.os.Build;\nimport org.json.JSONArray;\nimport org.json.JSONObject;\n\n/** Room-scoped reminders from confirmed server snapshots. Persist event IDs, not photos or GPS. */\nfinal class QolNotice {\n private static final String CHANNEL="bunseek_game_alerts";\n private static final int PAUSE=61,COOLDOWN=62,PHOTO=63,HIDE=64,BATTERY=65;\n private static final int[] NOTICES={PAUSE,COOLDOWN,PHOTO,HIDE,BATTERY};\n static int battery(Context c){\n  if(c==null)return -1;\n  try{\n   Intent b=c.registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));\n   if(b==null)return -1;\n   int level=b.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL,-1),scale=b.getIntExtra(android.os.BatteryManager.EXTRA_SCALE,-1);\n   return level<0||scale<=0||level>scale?-1:Math.round(level*100f/scale);\n  }catch(RuntimeException e){return -1;}\n }\n static synchronized void clear(Context c){\n  if(c==null)return;\n  try{NotificationManager nm=c.getSystemService(NotificationManager.class);for(int n:NOTICES)nm.cancel(n);}catch(RuntimeException ignored){}\n }\n private static boolean post(Context c,int id,String title,String message){\n  try{\n   if(Build.VERSION.SDK_INT>=33&&c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)return false;\n   NotificationManager nm=c.getSystemService(NotificationManager.class);\n   NotificationChannel channel=new NotificationChannel(CHANNEL,"BunSeek — rozgrywka",NotificationManager.IMPORTANCE_HIGH);\n   channel.enableVibration(true);\n   nm.createNotificationChannel(channel);\n   if(!nm.areNotificationsEnabled()||nm.getNotificationChannel(CHANNEL).getImportance()==NotificationManager.IMPORTANCE_NONE)return false;\n   PendingIntent open=PendingIntent.getActivity(c,id,new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);\n   Notification n=new Notification.Builder(c,CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle(title).setContentText(message).setStyle(new Notification.BigTextStyle().bigText(message)).setContentIntent(open).setCategory(Notification.CATEGORY_EVENT).setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).setTimeoutAfter(120000).build();\n   nm.notify(id,n);return true;\n  }catch(RuntimeException e){return false;}\n }\n private static void cancel(Context c,int id){try{c.getSystemService(NotificationManager.class).cancel(id);}catch(RuntimeException ignored){}}\n static synchronized void update(Context c,String code,JSONObject s){\n  if(c==null)return;\n  try{\n   String phase=s.optString("phase"),round=s.optString("qolRound","");\n   if(code.isEmpty()||round.isEmpty()||"null".equals(round)||!("hide".equals(phase)||"search".equals(phase))){clear(c);return;}\n   android.content.SharedPreferences prefs=c.getSharedPreferences("cityhunt_qol_events",0);\n   String key=Core.get("url")+"|"+code+"|"+s.optString("me")+"|"+round;\n   boolean same=key.equals(prefs.getString("room",""));\n   if(!same){clear(c);prefs.edit().clear().putString("room",key).commit();}\n   JSONObject pause=s.optJSONObject("pause");\n   long now=s.optLong("now"),gameNow=pause==null?now:pause.optLong("at",now);\n   if(pause!=null){\n    String id=pause.optString("id","");\n    if(!id.isEmpty()&&!id.equals(prefs.getString("pause",""))&&post(c,PAUSE,"Gra wstrzymana","Gospodarz uruchomił pauzę. Pozostań w bezpiecznym miejscu."))prefs.edit().putString("pause",id).apply();\n    cancel(c,COOLDOWN);cancel(c,HIDE);\n   }else{\n    String last=s.optString("lastPauseId","");\n    if(!last.isEmpty()&&last.equals(prefs.getString("pause",""))&&!last.equals(prefs.getString("resume",""))&&post(c,PAUSE,"Gra wznowiona","Możecie wrócić do rozgrywki."))prefs.edit().putString("resume",last).apply();\n   }\n   if("hide".equals(phase)){\n    long remaining=s.optLong("hideUntil")-gameNow;\n    if(pause==null&&remaining>0&&remaining<=60000&&!prefs.getBoolean("hideWarn",false)&&post(c,HIDE,"Ostatnia minuta ukrywania","Do rozpoczęcia poszukiwań pozostało maksymalnie 60 sekund."))prefs.edit().putBoolean("hideWarn",true).apply();\n   }else cancel(c,HIDE);\n   if("search".equals(phase)&&"seeker".equals(s.optString("role"))){\n    String cd=s.optString("cooldownId","");\n    long until=s.optLong("cooldown");\n    if(!cd.isEmpty()&&!"null".equals(cd)&&until>0){\n     if(until>gameNow)prefs.edit().putString("cooldownPending",cd).apply();\n     else if(pause==null&&cd.equals(prefs.getString("cooldownPending",""))&&!cd.equals(prefs.getString("cooldownDone",""))){\n      String detail=s.optBoolean("waitingForCards")?"Chowający nadal wybiera karty.":s.optLong("curseUntil")>now||s.optJSONObject("cardChallenge")!=null?"Klątwa lub wyzwanie nadal może blokować pytania.":"Możesz wrócić do centrum śledztwa.";\n      if(post(c,COOLDOWN,"Cooldown pytania zakończony",detail))prefs.edit().putString("cooldownDone",cd).apply();\n     }\n    }\n    JSONArray photos=s.optJSONArray("photos");JSONObject latest=photos==null||photos.length()==0?null:photos.optJSONObject(photos.length()-1);\n    if(latest!=null){\n     String id=latest.optString("id");\n     if(!id.isEmpty()&&!id.equals(prefs.getString("photo",""))&&post(c,PHOTO,"Nowa odpowiedź fotograficzna",latest.optString("title","Zdjęcie")+" — otwórz BunSeek, aby zobaczyć."))prefs.edit().putString("photo",id).apply();\n    }\n   }else{cancel(c,COOLDOWN);cancel(c,PHOTO);}\n   // Host receives team alerts; every player receives their own. Re-arm only above 25%.\n   JSONArray players=s.optJSONArray("players");StringBuilder low=new StringBuilder();android.content.SharedPreferences.Editor edit=prefs.edit();boolean changed=false;\n   if(players!=null)for(int i=0;i<players.length();i++){\n    JSONObject p=players.optJSONObject(i);if(p==null)continue;String id=p.optString("id");if(id.isEmpty()||(!s.optBoolean("host")&&!id.equals(s.optString("me"))))continue;\n    int battery=p.optInt("battery",-1);\n    if(battery<0||battery>100)continue;\n    String marker="battery:"+id;int seen=prefs.getInt(marker,0),level=battery<=10?2:battery<=20?1:0;\n    if(battery>=25&&seen!=0){edit.remove(marker);changed=true;}\n    if(level>seen){if(low.length()>0)low.append(", ");low.append(id.equals(s.optString("me"))?"Ty":p.optString("name")).append(" — ").append(battery).append("%");edit.putInt(marker,level);}\n   }\n   if(low.length()>0){if(post(c,BATTERY,"Niski poziom baterii",low.toString()))edit.apply();}\n   else if(changed)edit.apply();\n  }catch(RuntimeException ignored){/* A notification must never break synchronization. */}\n }\n}\n'),
+          ])
+          patch('android/app/src/main/java/pl/cityhunt/TrackingService.java',
+            '6f374003489c211bfdc38dd381ff59f2a3343c47f91b875cd52d5d6a4f8ef35a',
+            '24dc39314eac20c69b759a43bed4536c92a55bc5d337ab9694d8007d0cf3d31d',[
+              (3852,4018,' @Override public void onDestroy(){running=false;Core.tracking=false;Core.location=null;ConnectionNotice.clear(this);PhotoNotice.clear(this);QolNotice.clear(this);FieldNotice.clear(this);\n'),
+          ])
+          patch('server/game.mjs',
+            '7819a1e2a37a2f0bfc4b4bbda675ac9ceaee6464022a1231d7ac6ee75b4d9f77',
+            'ad7735ec9553d1b718a1bf4ab815a5f985e9873f60532e890cdbfdd35cf9e0f3',[
+              (2321,2321,"const paused=s=>!!s.pause;\nconst roundClock=(s,now)=>s.pause?.at??now;\nfunction shiftActive(s,key,at,delta){if(Number.isFinite(s[key])&&s[key]>at)s[key]+=delta;}\nfunction pauseRound(s,p,now){\n if(p.id!==s.host||!s.settings.qolV1||!['hide','search'].includes(s.phase))fail('Pauza jest dostępna tylko dla gospodarza w zgodnej rundzie.');\n if(s.pause)return;\n s.pause={id:id(),at:now,by:p.name};\n // A temperature walk cannot continue across an emergency stop.\n s.thermo=null;\n for(const x of s.players)delete x.motion;\n}\nfunction unpauseRound(s,p,b,now){\n if(p.id!==s.host||!s.pause||s.pause.id!==b.id)fail('Tylko gospodarz może wznowić aktualną pauzę.');\n const at=s.pause.at,delta=Math.max(0,now-at);\n if(s.phase==='hide')s.hideUntil+=delta;\n if(s.phase==='search'){\n  s.searchStart+=delta;s.searchEnd+=delta;\n  for(const key of ['cooldown','curseUntil','offerUntil','curseReadyAt'])shiftActive(s,key,at,delta);\n  for(const key of Object.keys(s.cardLocks||{}))shiftActive(s.cardLocks,key,at,delta);\n  if(s.cardChallenge?.until>at){shiftActive(s.cardChallenge,'until',at,delta);shiftActive(s.cardChallenge,'retryAt',at,delta);}\n  if(s.photoRequest?.until>at)s.photoRequest.until+=delta;\n }\n s.lastPauseId=s.pause.id;s.pause=null;s.resumedAt=now;\n // Re-anchor movement from current GPS, never from a previous pause.\n for(const x of s.players)delete x.motion;\n if(s.endgame){s.stopAt=now;s.endgameSerial=(s.endgameSerial||0)+1;}\n updateEndgame(s,now);\n}\n"),
+              (2862,2958,' if(s.settings.qolV1&&b.qolV1!==true)fail(\'Zaktualizuj aplikację do 0.5.4, aby odzyskać pokój.\');\n if(s.phase==="lobby"){p.tacticsV1=b.tacticsV1===true;p.photoV1=b.photoV1===true;p.qolV1=b.qolV1===true;}\n p.loc=null;delete p.lastGpsAt;delete p.battery;delete p.batteryAt;\n'),
+              (3824,3824,'V1===true;p.qolV1=options.qol'),
+              (5134,5192," if(paused(s)||!s.endgame||s.phase!=='search'||!isHider(s,p))return;\n"),
+              (6045,6091," if(paused(s)||s.phase!=='search'||!s.zone)return false;\n"),
+              (8250,8250,"),gameNow=roundClock(s,now),active=['hide','search'].includes(s.phase"),
+              (8263,8263,",pause:s.pause||null,qolRound:s.settings.qolV1?s.qolRound||null:null,lastPauseId:s.lastPauseId||null,cooldownId:s.cooldownId||null,qolReady:s.phase==='lobby'&&s.players.every(x=>x.qolV1===true)"),
+              (9746,9747,'gameN'),
+              (9783,9784,'gameN'),
+              (10143,10143,'||active&&s.settings.qolV1'),
+              (10175,10175,',gpsAgeMs:active&&s.settings.qolV1&&Number.isFinite(x.lastGpsAt)?Math.max(0,now-x.lastGpsAt):null,battery:active&&s.settings.qolV1&&Number.isFinite(x.batteryAt)&&now-x.batteryAt<=60000?x.battery:null'),
+              (10588,10588,'&&!paused(s)'),
+              (10808,10808,'!paused(s)&&'),
+              (11521,11521,'s.pause=null;s.resumedAt=0;s.lastPauseId=null;s.qolRound=s.settings.qolV1?id():null;s.cooldownId=null;'),
+              (12147,12147,'delete p.lastGpsAt;delete p.battery;delete p.batteryAt;'),
+              (12924,12924,'s.pause=null;'),
+              (13799,13799,'if(paused(s))return false;'),
+              (15524,15576,'  s.cooldown=delay?now+delay*60000:0;s.cooldownId=delay&&s.settings.qolV1?id():null;s.cardDelay=0;\n'),
+              (16489,16489,'V1===true;p.qolV1=b.qol'),
+              (16721,16721,'if(!paused(s)){'),
+              (16759,16759,'}'),
+              (16786,16786,"if(action==='pauseRound'){pauseRound(s,p,now);return p;}\nif(action==='unpauseRound'){unpauseRound(s,p,b,now);return p;}\nif(paused(s)&&!['sync','abort'].includes(action))fail('Gra jest wstrzymana przez gospodarza.');\n"),
+              (17213,17473,"if(action==='abort'){if(p.id!==s.host)fail('Tylko gospodarz.');if(s.phase==='finished')return p;s.aborted=true;s.phase='finished';s.pause=null;s.zone=null;s.hand=[];clearOffer(s);clearPhotos(s);s.thermo=null;for(const x of s.players){x.loc=null;delete x.motion;}return p;}\n"),
+              (19974,19974,'settings.qolV1=b.qolV1===true&&s.players.every(x=>x.qolV1===true);s.'),
+              (20256,20256,"if(s.settings.qolV1&&['hide','search'].includes(s.phase)){if(Number.isInteger(b.battery)&&b.battery>=0&&b.battery<=100){p.battery=b.battery;p.batteryAt=now;}else{delete p.battery;delete p.batteryAt;}}"),
+              (20546,20546,'!paused(s)&&'),
+              (20562,20562,'&&prev.time>=(s.resumedAt||0)'),
+              (20766,20766,'p.lastGpsAt=next.time;'),
+          ])
+          patch('server/photos-ui.test.mjs',
+            '78575bafcbd2423786a9ee3563eca45b5f92ba5ae7ff6a1f123ce4c3673c7736',
+            '9698f80e92087c3af4d552f51e168bd646ff85a9b256079a02bf75401eb6b874',[
+              (4390,4507,' assert.equal((js.match(/photoV1:true/g)||[]).length,2);assert.match(html,/tacticsV1:true,photoV1:true,qolV1:true,difficulty/);\n'),
+          ])
+          patch('server/qol-ui.test.mjs',
+            'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+            'fbfb09552a43c69a3018a94e42d31caa6efd1c6966979ea0fc23437d1a91e3b6',[
+              (0,0,'import {test} from \'node:test\';\nimport assert from \'node:assert/strict\';\nimport {readFileSync} from \'node:fs\';\nimport {runInNewContext} from \'node:vm\';\nconst html=readFileSync(new URL(\'../android/app/src/main/assets/index.html\',import.meta.url),\'utf8\'),js=html.match(/<script>([\\s\\S]*?)<\\/script>/)[1];\nfunction setup(){\n const els={},calls=[];\n const el=id=>els[id]??={dataset:{},children:[],textContent:\'\',querySelectorAll(sel){return sel===\'[data-qol-gps]\'?this.gps||[]:this.battery||[];}};\n const ctx={el,$:el,txt:(id,value)=>{el(id).textContent=value;},show:(id,value)=>{el(id).hidden=!value;},send:(action,args)=>calls.push([action,args]),confirm:()=>true,S:{settings:{qolV1:true},phase:\'hide\',host:true,round:1,hideUntil:100000,players:[]},snap:{code:\'ABCD1234\',syncAge:0,network:\'online\'}};\n const cut=(a,b)=>js.slice(js.indexOf(a),js.indexOf(b,js.indexOf(a)));\n runInNewContext(cut(\'function validLink()\',\'function remoteFix(\')+cut(\'function gpsAgeInfo(\',\'function myFix(\')+cut(\'function togglePause(\',\'function update(raw)\'),ctx);\n return {ctx,els,calls,run:c=>runInNewContext(c,ctx)};\n}\ntest(\'host-only pause controls freeze last minute and all gameplay panels; resume targets current ID\',()=>{\n const {ctx,els,calls,run}=setup();\n run(\'qolDraw(45000)\');assert.equal(els.pauseBar.hidden,false);assert.equal(els.pauseButton.textContent,\'Pauza awaryjna\');\n assert.equal(els.hideFinalBar.hidden,false);assert.match(els.hideFinalTime.textContent,/55 s/);\n run(\'togglePause()\');assert.equal(calls.at(-1)[0],\'pauseRound\');\n ctx.S.pause={id:\'pause-1\',at:45000};run(\'qolDraw(150000)\');\n assert.equal(els.hideFinalBar.hidden,true);assert.equal(els.timer.dataset.paused,\'true\');assert.equal(els.seekPanel.inert,true);assert.equal(els.cardsPanel.inert,true);assert.equal(els.confirmFound.inert,true);\n run(\'togglePause()\');assert.equal(calls.at(-1)[0],\'unpauseRound\');assert.equal(calls.at(-1)[1].id,\'pause-1\');\n ctx.S.host=false;run(\'qolDraw(150000)\');assert.equal(els.pauseBar.hidden,false);assert.equal(els.pauseButton.hidden,true);\n ctx.S.pause=null;ctx.S.hideUntil=204000;run(\'qolDraw(150000)\');assert.equal(els.pauseBar.hidden,true);assert.equal(els.cardsPanel.inert,false);assert.match(els.hideFinalTime.textContent,/54 s/);\n});\ntest(\'freshness advances even without visible coordinates, battery warns at thresholds and clears on disconnect\',()=>{\n const {ctx,els,run}=setup();\n const gps={dataset:{qolGps:\'h\'}},battery={dataset:{qolBattery:\'h\'}};\n ctx.S.me=\'s\';ctx.S.players=[{id:\'h\',name:\'Hider\',gpsStatus:\'ok\',gpsAgeMs:12000,battery:19,loc:null}];\n run(\'el("players").gps=[];el("players").battery=[]\');els.players.gps=[gps];els.players.battery=[battery];\n run(\'qolDraw(50000)\');assert.match(gps.textContent,/12 s temu/);assert.equal(gps.dataset.quality,\'ok\');assert.equal(els.batteryBar.hidden,false);assert.match(els.batteryNames.textContent,/Hider — 19%/);\n ctx.snap.syncAge=9000;ctx.S.players[0].battery=9;run(\'qolDraw(59000)\');assert.match(gps.textContent,/21 s temu · nieaktualny/);assert.equal(els.batteryBar.dataset.critical,\'true\');\n ctx.snap.syncAge=21000;run(\'qolDraw(71000)\');assert.equal(gps.dataset.quality,\'unknown\');assert.equal(els.batteryBar.hidden,true);assert.match(battery.textContent,/brak danych/);\n ctx.S.phase=\'between\';run(\'qolDraw(71000)\');assert.equal(els.hideFinalBar.hidden,true);assert.equal(els.pauseBar.hidden,true);\n});\ntest(\'legacy clients keep controls and never see unavailable pause; round timers use fixed game time\',()=>{\n const {ctx,els,run}=setup();ctx.S.settings.qolV1=false;run(\'qolDraw(45000)\');assert.equal(els.pauseBar.hidden,true);assert.equal(els.hideFinalBar.hidden,true);assert.equal(els.cardsPanel.inert,false);\n assert.match(js,/serverNow=S.pause\\?\\.at\\?\\?realNow/);\n assert.match(js,/photoDraw\\(serverNow\\);qolDraw\\(realNow\\)/);\n assert.match(html,/qolV1:true,difficulty/);\n});\n'),
+          ])
+
+          BUNSEEK_PY
+      - name: Apply BunSeek 0.5.4 - part 3 (if upgrading from 0.5.3)
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$(cat "$RUNNER_TEMP/bunseek-prior-055")" != yes ]; then echo "Skipping previous upgrade"; exit 0; fi
+          set -euo pipefail
+          python3 - <<'BUNSEEK_PY'
+          from pathlib import Path
+          import hashlib
+          def digest(text):
+              return hashlib.sha256(text.encode('utf-8')).hexdigest()
+          def patch(filename,base,updated,edits):
+              path=Path(filename)
+              current=path.read_text(encoding='utf-8') if path.exists() else ''
+              if digest(current)==updated:
+                  print(filename,'already at 0.5.4')
+                  return
+              if digest(current)!=base:
+                  raise SystemExit('Unexpected base for '+filename+' (expected 0.5.3). No changes pushed.')
+              for start,end,content in reversed(edits):
+                  current=current[:start]+content+current[end:]
+              if digest(current)!=updated:
+                  raise SystemExit('Failed to validate '+filename)
+              path.parent.mkdir(parents=True,exist_ok=True)
+              path.write_text(current,encoding='utf-8')
+              print(filename,'verified')
+          patch('server/qol.test.mjs',
+            'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+            'bebc75d7133c234e8084b49cccc56682c65a5b2ac67b0a15552183bb8fbea2c0',[
+              (0,0,"import {test} from 'node:test';\nimport assert from 'node:assert/strict';\nimport {newRoom,apply,publicView,tick,CENTER,HOST_TIMEOUT} from './game.mjs';\nimport worker,{GameRoom} from './worker.mjs';\nconst T=1000000,flags={cardsV2:true,investigationV1:true,practiceCardsV1:true,locationsV2:true,tacticsV1:true,photoV1:true,qolV1:true};\nconst fix={...CENTER,acc:3,age:0},away={...fix,lat:CENTER.lat+.009};\nfunction room({practice=false,compatible=true,search=true}={}){\n const s=newRoom('Hider',T,{capacity:2,...flags}),a=s.players[0],b=apply(s,null,'join',{name:'Seeker',...flags,qolV1:compatible},T);\n assert.equal(publicView(s,a,T).qolReady,compatible);\n apply(s,a.token,'start',{...flags,practice,hide:1,limit:10},T);\n const at=T+60000;\n apply(s,a.token,'sync',{loc:fix,battery:80},T);\n if(search){apply(s,a.token,'zone',{},T);tick(s,at);apply(s,b.token,'sync',{loc:away,battery:78},at);}\n return {s,a,b,at};\n}\nfunction pause(r,now){apply(r.s,r.a.token,'pauseRound',{},now);return r.s.pause.id;}\nfunction unpause(r,id,now){apply(r.s,r.a.token,'unpauseRound',{id},now);}\ntest('pause negotiation refuses old clients and non-host; hide timer stays frozen after deadline',()=>{\n const old=room({compatible:false,search:false});assert.throws(()=>pause(old,T+1000),/Pauza/);\n const r=room({search:false}),{s,a,b}=r;const p=T+20000,resume=T+120000,original=s.hideUntil;\n assert.throws(()=>apply(s,b.token,'pauseRound',{},p),/gospodarza/);\n const id=pause(r,p);assert.equal(publicView(s,b,p).pause.id,id);assert.equal(s.hideUntil-p,40000);\n assert.equal(tick(s,resume),false);assert.equal(s.phase,'hide');\n assert.throws(()=>apply(s,a.token,'zone',{},resume),/wstrzymana/);\n apply(s,b.token,'sync',{loc:away,battery:10},resume);\n assert.equal(publicView(s,a,resume).players[1].battery,10);\n // New player cannot resume; host may finish pause with the current ID only.\n assert.throws(()=>apply(s,b.token,'unpauseRound',{id},resume),/gospodarz/);\n assert.throws(()=>unpause(r,'old-id',resume),/pauzę/);\n // Keep host connected to avoid normal host failover during our 100s test.\n // b synced after host timeout; if elected, use the actual authenticated host.\n if(s.host===b.id)apply(s,b.token,'unpauseRound',{id},resume);else unpause(r,id,resume);\n assert.equal(s.hideUntil,original+resume-p);assert.equal(s.hideUntil-resume,40000);assert.equal(s.pause,null);\n});\ntest('pause freezes search, cooldown, effects, challenge, offer, photo and retry with stable event IDs',()=>{\n const r=room(),{s,a,b,at}=r,t=at+1000,d=75000;\n apply(s,b.token,'radar',{radius:500},at);\n s.cardLocks={radar:t+40000,expired:t-1};s.curseUntil=t+60000;s.curseReadyAt=t+65000;\n s.cardChallenge={id:'challenge',name:'Test',prompt:'1+1',options:[2,3],answer:2,until:t+30000,retryAt:t+10000};\n s.photoRequest={id:'photo',until:t+45000};s.thermo={by:b.id};\n const before={start:s.searchStart,end:s.searchEnd,cool:s.cooldown,cd:s.cooldownId,offer:s.offerUntil,offerId:s.offerId,photo:s.photoRequest.until,round:s.qolRound,curse:s.curseUntil,ready:s.curseReadyAt};\n const id=pause(r,t);assert.equal(s.thermo,null);assert.equal(publicView(s,b,t+d).endgame,false);\n assert.equal(tick(s,t+d),false);assert.equal(publicView(s,b,t+d).cardChallenge.id,'challenge');assert.equal(publicView(s,b,t+d).cardEffects.length,1);\n for(const action of ['radar','found','confirm','play','choose','skipOffer','photoAnswer','photoCancel','solveCard','practiceReset'])assert.throws(()=>apply(s,b.token,action,{},t+d),/wstrzymana/);\n apply(s,a.token,'sync',{loc:fix,battery:60},t+d);unpause(r,id,t+d);\n assert.equal(s.searchStart,before.start+d);assert.equal(s.searchEnd,before.end+d);\n assert.equal(s.cooldown,before.cool+d);assert.equal(s.cooldownId,before.cd);assert.equal(s.offerUntil,before.offer+d);assert.equal(s.offerId,before.offerId);\n assert.equal(s.photoRequest.until,before.photo+d);assert.equal(s.cardLocks.radar,t+40000+d);assert.equal(s.cardLocks.expired,t-1);\n assert.equal(s.curseUntil,before.curse+d);assert.equal(s.curseReadyAt,before.ready+d);assert.equal(s.cardChallenge.until,t+30000+d);assert.equal(s.cardChallenge.retryAt,t+10000+d);\n assert.equal(s.qolRound,before.round);assert.equal(s.lastPauseId,id);\n tick(s,s.searchEnd);assert.equal(s.phase,'between');assert.equal(s.scores[0].seconds,600);\n});\ntest('reject old app resuming a QoL room, host migration works during pause, abort clears pause',()=>{\n const r=room(),{s,a,b,at}=r;const id=pause(r,at);\n a.profile={id:'a'};assert.throws(()=>apply(s,null,'resume',{profileLink:{id:'a'},...flags,qolV1:false},at+1000),/0.5.4/);\n const later=at+HOST_TIMEOUT+1;apply(s,b.token,'sync',{loc:away},later);assert.equal(s.host,b.id);\n assert.throws(()=>unpause(r,id,later),/gospodarz/);\n apply(s,b.token,'unpauseRound',{id},later);assert.equal(s.pause,null);\n apply(s,b.token,'pauseRound',{},later+1000);apply(s,b.token,'abort',{},later+1001);assert.equal(s.phase,'finished');assert.equal(s.pause,null);\n});\ntest('battery is bounded, expires, and last GPS age is public without private coordinates',()=>{\n const {s,a,b,at}=room();apply(s,a.token,'sync',{loc:fix,battery:19},at);\n let v=publicView(s,b,at+5000).players.find(p=>p.id===a.id);\n assert.equal(v.battery,19);assert.equal(v.gpsAgeMs,5000);assert.equal(v.loc,null);assert.equal(v.gpsStatus,'ok');\n apply(s,a.token,'sync',{battery:9},at+6000);\n v=publicView(s,b,at+7000).players.find(p=>p.id===a.id);assert.equal(v.loc,null);assert.equal(v.gpsAgeMs,7000);assert.equal(v.gpsStatus,'missing');assert.equal(v.battery,9);\n assert.equal(publicView(s,b,at+67001).players.find(p=>p.id===a.id).battery,null);\n for(const invalid of [-1,101,20.5,'10',null]){\n  apply(s,a.token,'sync',{battery:invalid},at+8000);\n  assert.equal(publicView(s,b,at+8000).players.find(p=>p.id===a.id).battery,null);\n }\n});\ntest('paused GPS never creates false movement and pause duration never adds to score',()=>{\n const r=room(),{s,a,b,at}=r;\n apply(s,b.token,'sync',{loc:{...fix,lat:CENTER.lat+.0001}},at+1000);\n assert.equal(s.endgame,true);\n const id=pause(r,at+2000);apply(s,a.token,'sync',{loc:{...fix,lat:CENTER.lat+.0004}},at+3000);assert.equal(publicView(s,a,at+3000).endgame,false);\n assert.equal(a.motion,undefined);\n apply(s,b.token,'sync',{loc:fix},at+32000);apply(s,a.token,'sync',{loc:fix},at+32000);\n unpause(r,id,at+32000);assert.equal(s.endgame,true);assert.equal(a.motion,undefined);\n apply(s,a.token,'sync',{loc:fix},at+33000);assert.equal(publicView(s,a,at+33000).motion,'watching');\n});\nfunction harness(){\n const rooms=new Map();\n const env={ROOMS:{idFromName:c=>c,get(c){\n  if(!rooms.has(c)){\n   const memory=new Map(),storage={get:async k=>structuredClone(memory.get(k)),put:async(k,v)=>memory.set(k,structuredClone(v)),delete:async k=>memory.delete(k),setAlarm:async()=>{},deleteAll:async()=>memory.clear()};\n   let chain=Promise.resolve();storage.transaction=async f=>f(storage);\n   rooms.set(c,{storage,room:new GameRoom({blockConcurrencyWhile:f=>{const p=chain.then(f);chain=p.catch(()=>{});return p;},storage},env)});\n  }\n  return {fetch:(u,init)=>rooms.get(c).room.fetch(new Request(u,init))};\n }}};\n return {rooms,async post(path,b){const r=await worker.fetch(new Request('https://test.invalid'+path,{method:'POST',body:JSON.stringify(b)}),env);return {status:r.status,...await r.json()};}};\n}\ntest('real Worker routes negotiate pause, prevent photo upload during pause and keep request on resume',async()=>{\n const {post}=harness();\n const a=await post('/create',{name:'H',capacity:2,...flags}),act=(action,body)=>post('/room',{code:a.code,action,...body});\n const b=await act('join',{name:'S',...flags});assert.equal(b.state.qolReady,true);\n assert.equal((await act('start',{token:a.token,practice:true,...flags})).status,200);\n await act('sync',{token:a.token,loc:fix,battery:15});await act('zone',{token:a.token});await act('sync',{token:b.token,loc:away,battery:70});\n const q=await act('photoAsk',{token:b.token,kind:'ground'});assert.equal(q.status,200,q.error);\n const id=q.state.photoRequest.id,paused=await act('pauseRound',{token:a.token});assert.equal(paused.status,200);\n const rejected=await post('/room/photo',{code:a.code,action:'photoAnswer',token:a.token,id,image:'bad'});assert.equal(rejected.status,400);assert.match(rejected.error,/wstrzymana/);\n const view=await act('sync',{token:b.token,battery:10,loc:away});assert.equal(view.state.pause.id,paused.state.pause.id);assert.equal(view.state.players.find(p=>p.id===b.state.me).battery,10);\n const resumed=await act('unpauseRound',{token:a.token,id:paused.state.pause.id});assert.equal(resumed.status,200);assert.equal(resumed.state.photoRequest.id,id);\n assert.equal(resumed.state.pause,null);\n});\n"),
+          ])
+          patch('server/tactics.test.mjs',
+            'a712c51238a0a5cd44a3100ed4e44ef0d73a714b8be296737aec5d2801feca15',
+            '87c83d4d887befe5328a6a2b5b03242b4b81b61e284187c45f9c47362de6d657',[
+              (1695,1829,'  const s={settings:{tacticsV1:tactics},deck:[]},drawn=drawExpanded(s,2);\n  assert.equal(new Set([...s.deck,...drawn].map(c=>c.key)).size,tactics?36:30);\n'),
+          ])
+          patch('server/worker.mjs',
+            'd88eabe07c2310bbf64650eaed79337f08b308ed190b37e9b75a06f998c9caa1',
+            '86082b1a10165126b57a256a471ed88b58dcee1c8433d49f18077a7b0a3f1abe',[
+              (1227,1320," if(req.method==='GET'&&url.pathname==='/')return json({service:'BunSeek',version:'0.5.4'});\n"),
+              (3217,3217,'V1===true,qolV1:b.qol'),
+              (6593,6593,"   if(s.pause)throw Error('Gra jest wstrzymana przez gospodarza.');\n"),
+          ])
+
+          BUNSEEK_PY
+      - name: Apply BunSeek 0.5.5 - part 1
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'BUNSEEK_PY'
+          from pathlib import Path
+          import hashlib
+          def digest(text):
+              return hashlib.sha256(text.encode('utf-8')).hexdigest()
+          def patch(filename,base,updated,edits):
+              path=Path(filename)
+              current=path.read_text(encoding='utf-8') if path.exists() else ''
+              if digest(current)==updated:
+                  print(filename,'already at 0.5.5')
+                  return
+              if digest(current)!=base:
+                  raise SystemExit('Unexpected base for '+filename+' (expected 0.5.4). No changes pushed.')
+              for start,end,content in reversed(edits):
+                  current=current[:start]+content+current[end:]
+              if digest(current)!=updated:
+                  raise SystemExit('Failed to validate '+filename)
+              path.parent.mkdir(parents=True,exist_ok=True)
+              path.write_text(current,encoding='utf-8')
+              print(filename,'verified')
+          patch('android/app/build.gradle',
+            '2661933bc2358e7da36fd6ff494c48d3e48557582020478229621fb1f0cb95ce',
+            'ef1f4888b43fe2f83718a7645d3c7f5767dec96aad8cb002d862919620f0bbb1',[
+              (108,200,"  applicationId 'pl.cityhunt'; minSdk 26; targetSdk 35; versionCode 34; versionName '0.5.5'\n"),
+          ])
+          patch('android/app/src/main/assets/index.html',
+            'd18b550cf4420a07a0b92d1c931760be10044191c44d9b593082ec612910d17b',
+            '37dd72406468ec41eb6fe2348713ffc98ac817f5e61a4c2d731652c02b4a5dca',[
+              (135306,135307,'5'),
+              (151060,151484," const common=S.pause?'Gra wstrzymana przez gracza.':snap.actionBusy?'Wysyłanie polecenia…':S.photoRequest?'Oczekiwanie na zdjęcie.':S.waitingForCards?'Chowający wybiera karty.'+(S.offerUntil?' · '+Math.max(0,Math.ceil((S.offerUntil-now)/1000))+' s':''):now<S.curseUntil?'Cisza radiowa.':now<S.cooldown?'Przerwa między pytaniami: '+time((S.cooldown-now)/1000):S.cardChallenge?.until>now?'Najpierw rozwiąż wyzwanie.':'';\n"),
+              (161616,161737," if(!S.settings?.qolV1||!['hide','search'].includes(S.phase)||!validLink()||snap.actionBusy)return;\n if(S.pause){if(S.host||(S.pause.byId&&S.pause.byId===S.me))send('unpauseRound',{id:S.pause.id});}\n"),
+              (162053,162478," const mayResume=!!(S.host||(pause?.byId&&pause.byId===S.me));\n show('pauseBar',enabled);show('pauseButton',enabled&&(!pause||mayResume));$('pauseBar').dataset.paused=String(!!pause);\n txt('pauseTitle',pause?'Gra wstrzymana':'Pauza awaryjna');txt('pauseDetail',pause?'Pauza: '+(pause.byId&&pause.byId===S.me?'Ty':pause.by||'Gracz')+' · Czas zatrzymany. GPS nadal działa.'+(!mayResume?' Czekaj na wznowienie.':''):'Wstrzymaj rozgrywkę w razie problemu.');\n txt('pauseButton',pause?'Wznów grę':'Wstrzymaj');$('pauseButton').disabled=!enabled||!!pause&&!mayResume||!link||!!snap.actionBusy;\n"),
+              (163741,163831," if(pause)txt('status','Runda wstrzymana · oczekiwanie na wznowienie.');\n"),
+          ])
+          patch('android/app/src/main/java/pl/cityhunt/QolNotice.java',
+            '28b50c9b981d7385610e608671786fc97df03f7ca2ffe38a810cc0a0924145a6',
+            '7b87280bec4d6035e4e0e37e212f81fa00d29e8799eaa7dfcae71519531bbd07',[
+              (3400,3599,'    if(!id.isEmpty()&&!id.equals(prefs.getString("pause",""))&&post(c,PAUSE,"Gra wstrzymana","Pauza: "+pause.optString("by","Gracz")+". Pozostań w bezpiecznym miejscu."))prefs.edit().putString("pause",id).apply();\n'),
+          ])
+          patch('server/game.mjs',
+            'ad7735ec9553d1b718a1bf4ab815a5f985e9873f60532e890cdbfdd35cf9e0f3',
+            '48a362bbc5f0163aa24b7166c64ac483765681a7add93cf58864bc9d280c0f80',[
+              (2513,2657," if(!s.settings.qolV1||!['hide','search'].includes(s.phase))fail('Pauza jest dostępna tylko podczas zgodnej rundy.');\n"),
+              (2677,2714,' s.pause={id:id(),at:now,by:p.name,byId:p.id};\n'),
+              (2874,2975," if(!s.pause||s.pause.id!==b.id||(p.id!==s.host&&p.id!==s.pause.byId))fail('Aktualną pauzę może zakończyć osoba, która ją włączyła, lub gospodarz.');\n"),
+              (19386,19482,"if(paused(s)&&!['sync','abort'].includes(action))fail('Gra jest wstrzymana przez gracza.');\n"),
+          ])
+          patch('server/qol-ui.test.mjs',
+            'fbfb09552a43c69a3018a94e42d31caa6efd1c6966979ea0fc23437d1a91e3b6',
+            '04b45c06bede89855b148d8731a3debb7563957d5b268eacc90388b2954de456',[
+              (494,799," const ctx={el,$:el,txt:(id,value)=>{el(id).textContent=value;},show:(id,value)=>{el(id).hidden=!value;},send:(action,args)=>calls.push([action,args]),confirm:()=>true,S:{settings:{qolV1:true},phase:'hide',host:true,me:'a',round:1,hideUntil:100000,players:[]},snap:{code:'ABCD1234',syncAge:0,network:'online'}};\n"),
+              (1098,1206,"test('every player can pause; only initiator or host sees resume, and all gameplay panels freeze',()=>{\n"),
+              (1242,1365," run('qolDraw(45000)');assert.equal(els.pauseBar.hidden,false);assert.equal(els.pauseButton.textContent,'Wstrzymaj');\n"),
+              (1528,1589," ctx.S.pause={id:'pause-1',at:45000,by:'B',byId:'b'};run('qolDraw(150000)');\n"),
+              (1912,2232," ctx.S.host=false;run('qolDraw(150000)');assert.equal(els.pauseBar.hidden,false);assert.equal(els.pauseButton.hidden,true);assert.match(els.pauseDetail.textContent,/Pauza: B/);const count=calls.length;run('togglePause()');assert.equal(calls.length,count);\n ctx.S.me='b';run('qolDraw(150000)');assert.equal(els.pauseButton.hidden,false);assert.equal(els.pauseButton.textContent,'Wznów grę');run('togglePause()');assert.equal(calls.at(-1)[0],'unpauseRound');assert.match(els.pauseDetail.textContent,/Pauza: Ty/);\n ctx.S.pause=null;ctx.S.hideUntil=204000;run('qolDraw(150000)');assert.equal(els.pauseBar.hidden,false);assert.equal(els.cardsPanel.inert,false);assert.match(els.hideFinalTime.textContent,/54 s/);run('togglePause()');assert.equal(calls.at(-1)[0],'pauseRound');\n"),
+          ])
+          patch('server/qol.test.mjs',
+            'bebc75d7133c234e8084b49cccc56682c65a5b2ac67b0a15552183bb8fbea2c0',
+            '38a606d9461755d36bb47181dcfd1579a52c7b8798bca2a99b51917082da2fb6',[
+              (1070,1174,"test('pause negotiation refuses old clients; hide timer stays frozen after deadline',()=>{\n"),
+              (1363,1432,''),
+              (4639,4692,' // New host can resume even if the original initiator is offline.\n'),
+              (7934,8048," const id=q.state.photoRequest.id,paused=await act('pauseRound',{token:b.token});assert.equal(paused.status,200);assert.equal(paused.state.pause.byId,b.state.me);\n"),
+              (8633,8633,"\ntest('every authenticated player can pause; only initiator or current host can resume, without resetting a live pause',()=>{\n const s=newRoom('Host',T,{capacity:3,...flags}),a=s.players[0],b=apply(s,null,'join',{name:'B',...flags},T),c=apply(s,null,'join',{name:'C',...flags},T);\n apply(s,a.token,'start',{...flags,hide:1,limit:10},T);\n assert.throws(()=>apply(s,'fake','pauseRound',{},T+1000),/sesja/);\n apply(s,b.token,'pauseRound',{},T+1000);let q=s.pause;\n assert.equal(q.byId,b.id);assert.equal(publicView(s,c,T+1000).pause.by,'B');\n apply(s,c.token,'pauseRound',{},T+2000);assert.deepEqual(s.pause,q);\n assert.throws(()=>apply(s,c.token,'unpauseRound',{id:q.id},T+3000),/gospodarz/);\n assert.throws(()=>apply(s,b.token,'unpauseRound',{id:'wrong'},T+3000),/pauzę/);\n apply(s,b.token,'unpauseRound',{id:q.id},T+4000);assert.equal(s.pause,null);\n apply(s,c.token,'pauseRound',{},T+5000);q=s.pause;assert.equal(q.byId,c.id);\n apply(s,a.token,'unpauseRound',{id:q.id},T+6000);assert.equal(s.pause,null);\n assert.equal(s.hideUntil,T+60000+4000);\n});\n"),
+          ])
+          patch('server/worker.mjs',
+            '86082b1a10165126b57a256a471ed88b58dcee1c8433d49f18077a7b0a3f1abe',
+            'e62bda100b5475d2151d8adc0a04a7c4882a8a272991494010df267ea230a25c',[
+              (1227,1320," if(req.method==='GET'&&url.pathname==='/')return json({service:'BunSeek',version:'0.5.5'});\n"),
+              (6614,6682,"   if(s.pause)throw Error('Gra jest wstrzymana przez gracza.');\n"),
+          ])
+
+          BUNSEEK_PY
+      - name: Verify game, profiles, cards, investigation, and UI syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test server/*.test.mjs
+          node --check server/worker.mjs
+          node --check server/profile.mjs
+          node --check server/cards.mjs
+          node --check server/balance.mjs
+          node --check server/photos.mjs
+          node --check server/investigation.mjs
+          python3 - <<'PY'
+          from pathlib import Path
+          import re,xml.etree.ElementTree as ET
+          s=Path('android/app/src/main/assets/index.html').read_text()
+          Path('/tmp/bunseek-ui.js').write_text(re.search(r'<script>(.*?)</script>',s,re.S)[1])
+          ET.parse('android/app/src/main/AndroidManifest.xml')
+          ET.parse('android/app/src/main/res/xml/update_paths.xml')
+          PY
+          node --check /tmp/bunseek-ui.js
+          git diff --check
+          git add android/app/build.gradle android/app/src/main/assets/index.html android/app/src/main/java/pl/cityhunt/Core.java android/app/src/main/java/pl/cityhunt/EndgameNotice.java android/app/src/main/java/pl/cityhunt/PhotoClient.java android/app/src/main/java/pl/cityhunt/PhotoNotice.java android/app/src/main/java/pl/cityhunt/QolNotice.java android/app/src/main/java/pl/cityhunt/TrackingService.java server/game.mjs server/photos-ui.test.mjs server/qol-ui.test.mjs server/qol.test.mjs server/tactics.test.mjs server/worker.mjs
+          git diff --cached --check
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Test Android GPS, reconnect timing and session recovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/gps-test"
+          cat > "$RUNNER_TEMP/GpsTest.java" <<'JAVA'
+          package pl.cityhunt;
+          class GpsTest{
+           public static void main(String[] args){
+            assert GpsPolicy.accept(-1,0,10000,5,10000);
+            assert !GpsPolicy.accept(10000,5,20000,100,20000);
+            assert GpsPolicy.accept(10000,5,31000,100,31000);
+            assert !GpsPolicy.accept(10000,8,9000,3,11111);
+            assert !GpsPolicy.accept(10000,8,20000,5,40001);
+            assert GpsPolicy.accept(11000,55,12000,8,12340);
+            assert !GpsPolicy.accept(-1,0,2000,0,2100);
+            assert !GpsPolicy.accept(-1,0,1000,Float.NaN,2000);
+            assert !GpsPolicy.inRound("lobby")&&!GpsPolicy.inRound("finished")&&GpsPolicy.inRound("hide")&&GpsPolicy.inRound("search");
+            SyncGate gate=new SyncGate();assert gate.acquire(0,false)&&!gate.acquire(1000,true);
+            gate.finish(1000,true);assert !gate.acquire(2000,false);assert gate.acquire(5000,false);
+            gate.finish(5010,false);assert !gate.acquire(6000,false);assert gate.acquire(9010,false);
+            System.out.println("GPS selection and sync throttling OK");
+           }
+          }
+          JAVA
+          cat > "$RUNNER_TEMP/RecoveryTest.java" <<'JAVA'
+          package pl.cityhunt;
+          class RecoveryTest {
+           public static void main(String[] args){
+            SyncGate gate=new SyncGate();
+            assert gate.acquire(1000,false);
+            gate.finish(1000,false);
+            assert !gate.acquire(1001,false);
+            gate.reconnect();
+            assert gate.acquire(1001,false);
+            gate.reconnect(); // cellular/Wi-Fi changed during the old request
+            assert !gate.acquire(1002,true);
+            gate.finish(1003,false);
+            assert gate.acquire(1003,false);
+            gate.finish(1004,true);
+            assert !gate.acquire(1005,false);
+            assert gate.acquire(5004,false);
+            assert RecoveryPolicy.usableSession("secret","ABC01234");
+            assert !RecoveryPolicy.usableSession("","ABC01234");
+            assert !RecoveryPolicy.usableSession("secret","BAD");
+            assert RecoveryPolicy.canAct(0,false,false,"");
+            assert RecoveryPolicy.canAct(20000,false,false,"");
+            assert !RecoveryPolicy.canAct(20001,false,false,"");
+            assert !RecoveryPolicy.canAct(-1,false,false,"");
+            assert !RecoveryPolicy.canAct(0,true,false,"");
+            assert !RecoveryPolicy.canAct(0,false,true,"");
+            assert !RecoveryPolicy.canAct(0,false,false,"network error");
+            assert RecoveryPolicy.restoreGps("a","a",0,false,false,"","search",false);
+            assert RecoveryPolicy.restoreGps("a","a",0,false,false,"","lobby",false);
+            assert !RecoveryPolicy.restoreGps("a","",0,false,false,"","search",false);
+            assert !RecoveryPolicy.restoreGps("b","a",0,false,false,"","search",false);
+            assert !RecoveryPolicy.restoreGps("a","a",-1,false,false,"","search",false);
+            assert !RecoveryPolicy.restoreGps("a","a",0,false,true,"","search",false);
+            assert !RecoveryPolicy.restoreGps("a","a",0,false,false,"","finished",false);
+            assert !RecoveryPolicy.restoreGps("a","a",0,false,false,"","search",true);
+            assert RecoveryPolicy.invalid(401,"SESSION_INVALID","");
+            assert RecoveryPolicy.invalid(404,"ROOM_GONE","");
+            assert RecoveryPolicy.invalid(400,"","Nieprawidłowa sesja.");
+            assert RecoveryPolicy.invalid(404,"","Pokój nie istnieje");
+            assert !RecoveryPolicy.invalid(503,"","Nieprawidłowa sesja.");
+            assert !RecoveryPolicy.invalid(404,"","Proxy page not found");
+            System.out.println("Reconnect backoff, session classification and GPS consent OK");
+           }
+          }
+          JAVA
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/gps-test" android/app/src/main/java/pl/cityhunt/{GpsPolicy,SyncGate,RecoveryPolicy}.java "$RUNNER_TEMP/GpsTest.java" "$RUNNER_TEMP/RecoveryTest.java"
+          java -ea -cp "$RUNNER_TEMP/gps-test" pl.cityhunt.GpsTest
+          java -ea -cp "$RUNNER_TEMP/gps-test" pl.cityhunt.RecoveryTest
+      - name: Compile Android before deploying
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          gradle -p android --no-daemon :app:assembleDebug
+          git diff --cached --check
+      - name: Deploy compatible Cloudflare Worker
+        working-directory: server
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA" || { echo "main changed. Run again from main."; exit 1; }
+          npm install --no-package-lock
+          npx wrangler deploy
+      - name: Verify live profile endpoint with propagation retries
+        timeout-minutes: 8
+        env:
+          SERVER: ${{ vars.CITYHUNT_SERVER }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {setTimeout as delay} from 'node:timers/promises';
+          const base=process.env.SERVER;
+          assert.match(base,/^https:\/\/[A-Za-z0-9.-]+$/);
+          const headers={'Cache-Control':'no-cache, no-store, max-age=0','Pragma':'no-cache'};
+          async function check(attempt){
+            const suffix='?verify='+Date.now()+'-'+attempt;
+            const service=await fetch(base+'/'+suffix,{headers,cache:'no-store',signal:AbortSignal.timeout(8000)});
+            assert.equal(service.status,200,'Worker HTTP status');
+            const info=await service.json();
+            assert.equal(info.version,'0.5.5','Worker version not propagated yet');
+            const denied=await fetch(base+'/profile'+suffix,{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({op:'get',key:'invalid'}),signal:AbortSignal.timeout(8000)});
+            assert.equal(denied.status,400,'Invalid credential must be rejected');
+            assert.match((await denied.json()).error,/odzyskiwania/);
+          }
+          let last;
+          for(let attempt=1;attempt<=24;attempt++){
+            try{
+              await check(attempt);
+              last=null;
+              console.log('Live Worker and profile endpoint verified on attempt '+attempt+'.');
+              break;
+            }catch(e){
+              last=e;
+              console.log('Attempt '+attempt+'/24: '+e.message);
+              if(attempt<24)await delay(10000);
+            }
+          }
+          if(last)throw new Error('Worker verification failed after propagation retries: '+last.message);
+          JS
+      - name: Verify live lobby synchronization
+        timeout-minutes: 2
+        env:
+          SERVER: ${{ vars.CITYHUNT_SERVER }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const base=process.env.SERVER;
+          const post=async(path,b)=>{
+            const r=await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b),signal:AbortSignal.timeout(10000)});
+            assert.equal(r.status,200);const data=await r.json();assert.ok(!data.error,data.error);return data;
+          };
+          let host,guest,solo;
+          try{
+            const supports={cardsV2:true,investigationV1:true,practiceCardsV1:true,locationsV2:true,tacticsV1:true,photoV1:true,qolV1:true};
+            host=await post('/create',{name:'BunSeek test',capacity:2,...supports});
+            guest=await post('/room',{action:'join',code:host.code,name:'yUtO',...supports});
+            assert.equal(guest.state.players[1].name,'yUtO');
+            assert.equal(guest.state.tacticsReady,true);
+            assert.equal(guest.state.photoReady,true);
+            assert.equal(guest.state.qolReady,true);
+            assert.equal(guest.state.lobbyClips.length,1);
+            const view=await post('/room',{action:'sync',code:host.code,token:host.token});
+            assert.deepEqual(view.state.lobbyClips,guest.state.lobbyClips);
+            assert.equal(view.state.hostId,host.state.me);
+            assert.equal(view.state.players.find(p=>p.id===guest.state.me).presence,'online');
+            const recovered=await post('/room',{action:'sync',code:host.code,token:guest.token});
+            assert.equal(recovered.state.me,guest.state.me);
+            assert.equal(recovered.state.players.length,2);
+            const started=await post('/room',{action:'start',code:host.code,token:host.token,practice:true,hide:1,...supports});
+            const paused=await post('/room',{action:'pauseRound',code:host.code,token:guest.token});
+            assert.equal(paused.state.phase,'hide');
+            assert.ok(paused.state.pause.id);
+            assert.equal(paused.state.pause.byId,guest.state.me);
+            const observed=await post('/room',{action:'sync',code:host.code,token:guest.token,battery:19});
+            assert.equal(observed.state.pause.id,paused.state.pause.id);
+            assert.equal(observed.state.players.find(p=>p.id===guest.state.me).battery,19);
+            const resumed=await post('/room',{action:'unpauseRound',code:host.code,token:host.token,id:paused.state.pause.id});
+            assert.equal(resumed.state.pause,null);
+            assert.equal(resumed.state.qolRound,started.state.qolRound);
+            await post('/room',{action:'abort',code:host.code,token:host.token});
+            solo=await post('/create',{name:'Yuto',capacity:2});
+            assert.equal(solo.state.lobbyClips.length,1);
+            console.log('Live lobby event verified for host creation, joining player, and existing players.');
+          }finally{
+            if(host)try{await post('/room',{action:'abort',code:host.code,token:host.token});}catch{}
+            for(const p of [guest,host,solo])if(p)try{await post('/room',{action:'leave',code:p.code,token:p.token});}catch{}
+          }
+          JS
+      - name: Commit and launch signed APK release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if ! git diff --cached --quiet; then
+            git commit -m 'BunSeek 0.5.5'
+            git push origin HEAD:main
+          fi
+          gh workflow run release.yml --ref main
