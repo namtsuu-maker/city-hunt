@@ -22,8 +22,8 @@ test('36-card modern deck, classic 30-card deck and matching refill',()=>{
  for(const tactics of [false,true]){
   const d=expandedDeck(tactics),keys=new Set(d.map(c=>c.key));assert.equal(keys.size,tactics?36:30);
   assert.equal(new Set(d.map(c=>c.id)).size,d.length);
-  const s={settings:{tacticsV1:tactics},deck:[]};drawExpanded(s,2);
-  assert.equal(new Set(s.deck.map(c=>c.key)).size,tactics?36:30);
+  const s={settings:{tacticsV1:tactics},deck:[]},drawn=drawExpanded(s,2);
+  assert.equal(new Set([...s.deck,...drawn].map(c=>c.key)).size,tactics?36:30);
  }
 });
 test('all levels advertise and enforce the same rewards and actual cooldown',()=>{

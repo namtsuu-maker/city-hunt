@@ -49,7 +49,7 @@ final class Core {
  static JSONObject obj(){return new JSONObject();}
  static JSONObject gps(){Location l=location;if(l==null)return null;try{JSONObject a=new JSONObject();a.put("lat",l.getLatitude());a.put("lon",l.getLongitude());a.put("acc",l.getAccuracy());a.put("age",Math.max(0,(SystemClock.elapsedRealtimeNanos()-l.getElapsedRealtimeNanos())/1000000));a.put("mock",Build.VERSION.SDK_INT>=31?l.isMock():l.isFromMockProvider());return a;}catch(Exception e){return null;}}
  static void invalidate(String msg){
-  sessionInvalid=true;connectionError=msg;PhotoClient.clear();PhotoNotice.clear(appContext);ConnectionNotice.clear(appContext);FieldNotice.clear(appContext);EndgameNotice.clear(appContext);stopTracking();
+  sessionInvalid=true;connectionError=msg;PhotoClient.clear();PhotoNotice.clear(appContext);QolNotice.clear(appContext);ConnectionNotice.clear(appContext);FieldNotice.clear(appContext);EndgameNotice.clear(appContext);stopTracking();
  }
  static boolean request(String action,JSONObject b){
   boolean sync="sync".equals(action),create="create".equals(action),entry=isEntry(action);
@@ -64,6 +64,7 @@ final class Core {
    if("resume".equals(action)&&!b.has("profileKey"))throw new Exception("Odzyskiwanie wymaga profilu na oficjalnym serwerze BunSeek.");
    b.put("action",action);
    if(!entry){b.put("code",get("code"));b.put("token",get("token"));}
+   if(sync&&GpsPolicy.inRound(state.optString("phase"))){int battery=QolNotice.battery(appContext);if(battery>=0)b.put("battery",battery);}
    if(sync&&tracking&&wantsTracking()&&GpsPolicy.inRound(state.optString("phase"))){JSONObject l=gps();if(l!=null&&!l.optBoolean("mock")&&l.optLong("age",Long.MAX_VALUE)<=20000)b.put("loc",l);}
    HttpURLConnection con=(HttpURLConnection)new URL(base+(create?"/create":"photoAnswer".equals(action)?"/room/photo":"/room")).openConnection();
    con.setInstanceFollowRedirects(false);con.setConnectTimeout(6000);con.setReadTimeout("photoAnswer".equals(action)?15000:6000);con.setRequestMethod("POST");con.setDoOutput(true);con.setRequestProperty("Content-Type","application/json");
@@ -91,7 +92,7 @@ final class Core {
     }
     state=next;lastContact=SystemClock.elapsedRealtime();connectionError="";sessionInvalid=false;PhotoClient.reconcile();ConnectionNotice.clear(appContext);
     if(action.equals("leave")){clear();return true;}
-    EndgameNotice.update(appContext,prefs,get("code"),state);FieldNotice.update(appContext,get("code"),state);PhotoNotice.update(appContext,state);
+    EndgameNotice.update(appContext,prefs,get("code"),state);FieldNotice.update(appContext,get("code"),state);PhotoNotice.update(appContext,state);QolNotice.update(appContext,get("code"),state);
     if("finished".equals(state.optString("phase"))){stopTracking();if(ProfileClient.official(base))ProfileClient.refresh(false);}
     if(!sync||error.startsWith("Połączenie:"))error="";
     return true;
@@ -107,7 +108,7 @@ final class Core {
   }
  }
  static void clear(){
-  stopTracking();PhotoClient.clear();PhotoNotice.clear(appContext);ConnectionNotice.clear(appContext);FieldNotice.clear(appContext);EndgameNotice.clear(appContext);
+  stopTracking();PhotoClient.clear();PhotoNotice.clear(appContext);QolNotice.clear(appContext);ConnectionNotice.clear(appContext);FieldNotice.clear(appContext);EndgameNotice.clear(appContext);
   prefs.edit().remove("token").remove("code").remove("tracking_token").commit();
   state=new JSONObject();location=null;error="";lastContact=0;connectionError="";sessionInvalid=false;syncGate.reset();
  }

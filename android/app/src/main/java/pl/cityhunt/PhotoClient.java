@@ -26,7 +26,7 @@ final class PhotoClient {
  static boolean tokenOK(String token){return token!=null&&!token.isEmpty()&&token.equals(Core.get("token"))&&!Core.sessionInvalid;}
  static boolean pending(String id){
   JSONObject s=Core.state,q=s.optJSONObject("photoRequest");
-  return idOK(id)&&Core.savedSession()&&!Core.sessionInvalid&&"search".equals(s.optString("phase"))&&"hider".equals(s.optString("role"))&&q!=null&&id.equals(q.optString("id"))&&q.optLong("until")>s.optLong("now")+Math.max(0,Core.syncAge());
+  return idOK(id)&&Core.savedSession()&&!Core.sessionInvalid&&"search".equals(s.optString("phase"))&&"hider".equals(s.optString("role"))&&q!=null&&id.equals(q.optString("id"))&&q.optLong("until")>(s.optJSONObject("pause")!=null?s.optJSONObject("pause").optLong("at"):s.optLong("now")+Math.max(0,Core.syncAge()));
  }
  static boolean available(String id){
   JSONObject s=Core.state;if(!idOK(id)||!Core.savedSession()||Core.sessionInvalid||!"search".equals(s.optString("phase")))return false;
@@ -35,7 +35,7 @@ final class PhotoClient {
   return false;
  }
  static synchronized boolean beginCapture(String id){
-  if(captureBusy||!pending(id)||!Core.canAct())return false;
+  if(Core.state.optJSONObject("pause")!=null||captureBusy||!pending(id)||!Core.canAct())return false;
   captureBusy=true;draft=null;return true;
  }
  static synchronized void captureRestored(){captureBusy=true;}
@@ -122,12 +122,12 @@ final class PhotoClient {
  }
  static void send(String id){
   Image d=draft;
-  if(!idOK(id)||d==null||!id.equals(d.id)||!tokenOK(d.token)||!pending(id)||!"ready".equals(d.status)||!Core.canAct()){
+  if(Core.state.optJSONObject("pause")!=null||!idOK(id)||d==null||!id.equals(d.id)||!tokenOK(d.token)||!pending(id)||!"ready".equals(d.status)||!Core.canAct()){
    Core.error="Brak aktualnego zdjęcia lub połączenia. Odśwież pytanie.";return;
   }
   if(!Core.actionBusy.compareAndSet(false,true))return;
   Core.queue.execute(()->{try{
-   if(!tokenOK(d.token)||!pending(id))return;
+   if(Core.state.optJSONObject("pause")!=null||!tokenOK(d.token)||!pending(id))return;
    JSONObject b=new JSONObject();b.put("id",id);b.put("image",d.data);
    if(Core.request("photoAnswer",b)){synchronized(PhotoClient.class){if(draft==d)draft=null;}}
   }catch(Exception e){Core.error="Nie udało się wysłać zdjęcia.";}

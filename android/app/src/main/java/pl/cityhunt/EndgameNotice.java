@@ -21,7 +21,7 @@ final class EndgameNotice {
  static void update(Context c,SharedPreferences prefs,String code,JSONObject state){
   if(c==null||prefs==null)return;
   try{
-   if(!"hider".equals(state.optString("role"))||!"search".equals(state.optString("phase"))||code.isEmpty()){
+   if(state.optJSONObject("pause")!=null||!"hider".equals(state.optString("role"))||!"search".equals(state.optString("phase"))||code.isEmpty()){
     clear(c);return;
    }
    if(!state.has("endgameSerial"))return; // Old worker.

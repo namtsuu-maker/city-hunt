@@ -17,7 +17,7 @@ final class PhotoNotice {
  static synchronized void update(Context c,JSONObject s){
   if(c==null)return;
   JSONObject q=s.optJSONObject("photoRequest");
-  if(!Core.tracking||!"search".equals(s.optString("phase"))||!"hider".equals(s.optString("role"))||q==null){if(!last.isEmpty())clear(c);return;}
+  if(s.optJSONObject("pause")!=null||!Core.tracking||!"search".equals(s.optString("phase"))||!"hider".equals(s.optString("role"))||q==null){if(!last.isEmpty())clear(c);return;}
   String id=q.optString("id");if(id.isEmpty()||id.equals(last))return;
   try{
    if(Build.VERSION.SDK_INT>=33&&c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)return;

@@ -14,7 +14,7 @@ async function readBounded(req,max){
 }
 export default {async fetch(req,env){
  const url=new URL(req.url);
- if(req.method==='GET'&&url.pathname==='/')return json({service:'BunSeek',version:'0.5.3'});
+ if(req.method==='GET'&&url.pathname==='/')return json({service:'BunSeek',version:'0.5.5'});
  if(req.method!=='POST')return json({error:'POST required'},405);
  const photoRoute=url.pathname==='/room/photo';
  let b;try{b=JSON.parse(await readBounded(req,photoRoute?PHOTO_BODY_LIMIT:10000));}catch(e){return e.message==='TOO_LARGE'?json({error:'Zdjęcie lub żądanie jest za duże.'},413):json({error:'Nieprawidłowy JSON'},400);}
@@ -29,7 +29,7 @@ export default {async fetch(req,env){
  // form supplies a temporary room nickname; an empty field uses the profile name.
  if(b.name==null||(typeof b.name==='string'&&!b.name.trim()))b.name=p.name;}
  delete b.profileKey;
- if(url.pathname==='/create'){for(let i=0;i<5;i++){const code=crypto.randomUUID().replaceAll('-','').slice(0,8).toUpperCase();const res=await env.ROOMS.get(env.ROOMS.idFromName(code)).fetch('https://room/create',post({name:b.name,code,capacity:b.capacity,mode:b.mode,profileLink:b.profileLink,cardsV2:b.cardsV2===true,investigationV1:b.investigationV1===true,practiceCardsV1:b.practiceCardsV1===true,locationsV2:b.locationsV2===true,tacticsV1:b.tacticsV1===true,photoV1:b.photoV1===true}));if(res.status!==409)return res;}return json({error:'Spróbuj ponownie'},503);}if(typeof b.code==='string')b.code=b.code.replace(/[\s-]/g,'').toUpperCase();if(!['/room','/room/photo'].includes(url.pathname)||!(/^[A-F0-9]{8}$/).test(b.code||''))return json({error:'Nieprawidłowy kod pokoju'},400);return env.ROOMS.get(env.ROOMS.idFromName(b.code)).fetch(photoRoute?'https://room/photo':'https://room/action',post(b));
+ if(url.pathname==='/create'){for(let i=0;i<5;i++){const code=crypto.randomUUID().replaceAll('-','').slice(0,8).toUpperCase();const res=await env.ROOMS.get(env.ROOMS.idFromName(code)).fetch('https://room/create',post({name:b.name,code,capacity:b.capacity,mode:b.mode,profileLink:b.profileLink,cardsV2:b.cardsV2===true,investigationV1:b.investigationV1===true,practiceCardsV1:b.practiceCardsV1===true,locationsV2:b.locationsV2===true,tacticsV1:b.tacticsV1===true,photoV1:b.photoV1===true,qolV1:b.qolV1===true}));if(res.status!==409)return res;}return json({error:'Spróbuj ponownie'},503);}if(typeof b.code==='string')b.code=b.code.replace(/[\s-]/g,'').toUpperCase();if(!['/room','/room/photo'].includes(url.pathname)||!(/^[A-F0-9]{8}$/).test(b.code||''))return json({error:'Nieprawidłowy kod pokoju'},400);return env.ROOMS.get(env.ROOMS.idFromName(b.code)).fetch(photoRoute?'https://room/photo':'https://room/action',post(b));
  }catch(e){return json({error:e.message||'Błąd serwera'},400);}}};
 // Profiles reuse the existing SQLite-backed Durable Object namespace, with a
 // disjoint address prefix. No migration or additional Cloudflare secrets.
@@ -77,6 +77,7 @@ export class GameRoom{constructor(ctx,env){this.ctx=ctx;this.env=env;}
    const p=s.players.find(x=>x.token===b.token&&!x.left);
    if(!p)throw Error('Nieprawidłowa sesja.');
    // Check role, request and expiry before touching the payload.
+   if(s.pause)throw Error('Gra jest wstrzymana przez gracza.');
    if(s.phase!=='search'||!s.settings.photoV1||s.photoRequest?.id!==b.id||publicView(s,p,now).role!=='hider')throw Error('Nie masz aktywnego pytania o zdjęcie.');
    const image=cleanJpeg(b.image);
    const sender=apply(s,b.token,'photoAnswer',{id:b.id,verifiedPhoto:true},now);

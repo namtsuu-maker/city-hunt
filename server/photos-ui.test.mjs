@@ -46,5 +46,5 @@ test('new category is negotiated and not included in geometric masking',()=>{
  assert.equal(run("investigationHistory({type:'photo',label:'Niebo'})"),'Niebo: ZDJĘCIE');
  assert.match(js,/a==='photoAsk'/);assert.match(js,/invSelected==='photo'&&!S.settings.photoV1/);
  assert.match(js,/history=history.filter\(q=>q.type!=='photo'\)/);
- assert.equal((js.match(/photoV1:true/g)||[]).length,2);assert.match(html,/tacticsV1:true,photoV1:true,difficulty/);
+ assert.equal((js.match(/photoV1:true/g)||[]).length,2);assert.match(html,/tacticsV1:true,photoV1:true,qolV1:true,difficulty/);
 });
